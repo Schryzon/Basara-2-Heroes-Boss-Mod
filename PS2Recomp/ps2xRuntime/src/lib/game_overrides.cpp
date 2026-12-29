@@ -10,6 +10,7 @@
 #include "runtime/host_archive_cache.h"
 #include "runtime/subtitle_overlay.h"
 #include "runtime/basara_text_localizer.h"
+#include "runtime/basara_boss_mod.h"
 #include "ThreadNaming.h"
 #include <algorithm>
 #include <atomic>
@@ -1944,7 +1945,9 @@ namespace ps2_game_overrides
             hookMovie(0x002B4108u, s_origSub2B4108, &basaraMwPlyGetFrm_0x2B4108);
             hookMovie(0x001C9200u, s_origSub1C9200, &basaraStopMovie_0x1C9200);
 
-            std::cerr << "[game_overrides] SLPM_668.48: bound " << (14 + (hooked109DD0 ? 1 : 0) + (hooked10D570 ? 1 : 0) + hookedRandCount + hookedAotMissing + hookedAdxfAsync + hookedVisual + hookedText + hookedMovie)
+            const int hookedBossMod = basara::boss_mod::apply_overrides(runtime);
+
+            std::cerr << "[game_overrides] SLPM_668.48: bound " << (14 + (hooked109DD0 ? 1 : 0) + (hooked10D570 ? 1 : 0) + hookedRandCount + hookedAotMissing + hookedAdxfAsync + hookedVisual + hookedText + hookedMovie + hookedBossMod)
                       << " HLE overrides (11 scePad* + sceCdLayerSearchFile + 2 stage raycast guards"
                       << (hooked109DD0 ? " + 0x109DD0 cam occ guard" : "")
                       << (hooked10D570 ? " + 0x10D570 widescreen render fix" : "")

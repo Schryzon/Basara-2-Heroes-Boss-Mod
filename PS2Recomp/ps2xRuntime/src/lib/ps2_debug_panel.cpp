@@ -11,6 +11,7 @@
 #include "runtime/mod_loader.h"
 #include "runtime/subtitle_overlay.h"
 #include "runtime/combat_sandbox.h"
+#include "runtime/basara_boss_mod.h"
 #include "runtime/basara_remaster_r3.h"
 #include "runtime/basara_replay_recorder.h"
 #include "runtime/basara_dlss_probe.h"
@@ -3985,6 +3986,51 @@ namespace
                 }
             }
             std::snprintf(s_pnachPath, sizeof(s_pnachPath), "%s", chosen);
+        }
+
+        ImGui::SeparatorText(uiT("Mod Boss Mode & Cancel Aksi", "Boss Mode & Fluid Action Cancel Mod"));
+        {
+            basara::boss_mod::Boss_Mod_Config bcfg = basara::boss_mod::get_config();
+            bool b_changed = false;
+
+            b_changed |= ImGui::Checkbox(uiT("Charge-Up Boss Sebelum Skill & Basara###bm_chg", "Boss Charge-Up Before Skills & Basara###bm_chg"), &bcfg.boss_charge_enabled);
+            ImGui::SameLine();
+            ImGui::BeginDisabled(!bcfg.boss_charge_enabled);
+            b_changed |= ImGui::Checkbox(uiT("Hyper-Armor Saat Charge###bm_arm", "Hyper-Armor During Charge###bm_arm"), &bcfg.hyper_armor_enabled);
+            ImGui::EndDisabled();
+
+            b_changed |= ImGui::Checkbox(uiT("Cancel Combo & Skill Bebas###bm_can", "Fluid Combo & Skill Canceling###bm_can"), &bcfg.action_cancel_enabled);
+            ImGui::SameLine();
+            b_changed |= ImGui::Checkbox(uiT("Basara Penuh -> +1 Battle Drive###bm_drv", "Basara Full -> +1 Battle Drive###bm_drv"), &bcfg.basara_full_grants_drive);
+
+            ImGui::BeginDisabled(!bcfg.boss_charge_enabled);
+            ImGui::SetNextItemWidth(220.0f);
+            b_changed |= ImGui::SliderInt(uiT("Durasi Charge (frame)###bm_dur", "Charge Duration (frames)###bm_dur"), &bcfg.charge_duration_frames, 10, 90);
+            ImGui::SameLine();
+            ImGui::SetNextItemWidth(220.0f);
+            const char *voice_items[] = {"Boss Charge SE", "Boss SE + Character Shout", "Character Shout Only"};
+            b_changed |= ImGui::Combo(uiT("Suara Charge###bm_vox", "Charge Voice###bm_vox"), &bcfg.voice_mode, voice_items, 3);
+            ImGui::EndDisabled();
+
+            ImGui::BeginDisabled(!bcfg.action_cancel_enabled);
+            ImGui::SetNextItemWidth(220.0f);
+            b_changed |= ImGui::SliderInt(uiT("Jeda Awal Cancel (frame)###bm_grc", "Cancel Grace Window (frames)###bm_grc"), &bcfg.cancel_grace_frames, 0, 20);
+            ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            if (ImGui::SmallButton(uiT("Reset Default###bm_rst", "Reset Defaults###bm_rst")))
+            {
+                basara::boss_mod::reset_defaults();
+            }
+            else if (b_changed)
+            {
+                basara::boss_mod::set_config(bcfg);
+                basara::boss_mod::save_config();
+            }
+
+            const basara::boss_mod::Boss_Mod_Telemetry bt = basara::boss_mod::get_telemetry();
+            ImGui::TextDisabled("Hooks: %u/7 | Charges: %u | Cancels: %u | Drive +1: %u",
+                                bt.hooked_count, bt.boss_charges_count, bt.action_cancels_count, bt.drive_grants_count);
         }
 
         ImGui::SeparatorText(uiT("Kotak Latihan Tempur / Sandbox (Opsional)", "Combat Sandbox / Practice Modifiers (Opt-in)"));

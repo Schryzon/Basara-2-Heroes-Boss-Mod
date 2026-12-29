@@ -377,6 +377,7 @@ endfunction()
 
 add_library(ps2_runtime STATIC
     src/lib/game_overrides.cpp
+    src/lib/basara_boss_mod.cpp
     src/lib/gs/ps2_gif_arbiter.cpp
     src/lib/ps2_audio.cpp
     src/lib/ps2_audio_vag.cpp
@@ -507,6 +508,10 @@ endif()
 
 if(MSVC)
     target_compile_options(ps2EntryRunner PRIVATE /FS)
+endif()
+
+if(CMAKE_CXX_COMPILER_ID MATCHES "Clang" AND NOT PS2X_IS_ARM_TARGET)
+    target_compile_options(ps2_runtime PUBLIC -msse4.1)
 endif()
 
 target_include_directories(ps2_runtime PUBLIC

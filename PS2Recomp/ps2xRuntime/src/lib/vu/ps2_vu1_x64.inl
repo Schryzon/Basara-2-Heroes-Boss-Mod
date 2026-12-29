@@ -1445,7 +1445,7 @@ namespace vu1x
             const char *v = std::getenv("GOW_VU1X_AVX");
             if (v && v[0] == '0')
                 return false;
-#if defined(_MSC_VER) && !defined(__clang__)
+#if defined(_MSC_VER)
             int r[4];
             __cpuid(r, 1);
             return (r[2] & (1 << 28)) && (r[2] & (1 << 27)) && (_xgetbv(0) & 6u) == 6u;
