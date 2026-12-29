@@ -2,7 +2,7 @@
 
 ## 🇬🇧 English
 
-**Basara2-NativePort** is an **unofficial, non-commercial, fan-made** project by `krixsan`. It is **not affiliated with, endorsed by, sponsored by, or connected to Capcom Co., Ltd.** in any way.
+**Basara2-NativePort (Boss Mode Fork)** is an **unofficial, non-commercial, fan-made** community fork maintained by `Schryzon`, based on the original PC port created by `krixsan` (`https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`). Neither the original project nor this fork is **affiliated with, endorsed by, sponsored by, or connected to Capcom Co., Ltd.** in any way.
 
 - *Sengoku Basara*, *Sengoku Basara 2: Heroes* (戦国BASARA2 英雄外伝), and all related characters, artwork, music, dialogue, and trademarks are the exclusive property of **Capcom Co., Ltd.** All rights reserved.
 - **No copyrighted game assets are included in this repository or in any release package.** This project distributes only launcher tools, wrapper software, documentation, and original fan-made translation catalogs and clean-vector mod templates (zero copyrighted game assets).
@@ -13,14 +13,15 @@
 
 ### DMCA & Copyright Inquiries
 If you are a rights holder and believe any material hosted here raises a concern, please contact:
-- **Email:** `krixsan4@gmail.com`
-- **Repository:** `https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`
+- **Upstream Email (krixsan):** `krixsan4@gmail.com`
+- **Upstream Repository:** `https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`
+- **Fork Repository (Schryzon):** `https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC`
 
 ---
 
 ## 🇮🇩 Bahasa Indonesia
 
-**Basara2-NativePort** adalah proyek **tidak resmi, non-komersial, buatan penggemar** oleh `krixsan`. Proyek ini **tidak berafiliasi, tidak didukung, dan tidak terkait dengan Capcom Co., Ltd.** dalam bentuk apa pun.
+**Basara2-NativePort (Boss Mode Fork)** adalah fork komunitas **tidak resmi, non-komersial, buatan penggemar** yang dikelola oleh `Schryzon`, berdasarkan port PC asli karya `krixsan` (`https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`). Baik proyek asli maupun fork ini **tidak berafiliasi, tidak didukung, dan tidak terkait dengan Capcom Co., Ltd.** dalam bentuk apa pun.
 
 - *Sengoku Basara*, *Sengoku Basara 2: Heroes* (戦国BASARA2 英雄外伝), beserta seluruh karakter, ilustrasi, musik, dialog, dan merek dagang terkait adalah hak milik penuh **Capcom Co., Ltd.** Seluruh hak cipta dilindungi undang-undang.
 - **Tidak ada aset game berhak cipta yang disertakan di repositori ini maupun dalam paket rilis mana pun.** Proyek ini hanya membagikan launcher, wrapper perangkat lunak, dokumentasi, serta katalog terjemahan dan templat mod vector orisinal buatan penggemar (nol aset game berhak cipta).
@@ -31,5 +32,6 @@ If you are a rights holder and believe any material hosted here raises a concern
 
 ### Kontak DMCA & Hak Cipta
 Jika Anda merupakan pemegang hak cipta dan memiliki pertanyaan atau permintaan penghapusan konten, silakan hubungi:
-- **Email:** `krixsan4@gmail.com`
-- **Repositori:** `https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`
+- **Email Upstream (krixsan):** `krixsan4@gmail.com`
+- **Repositori Upstream:** `https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC`
+- **Repositori Fork (Schryzon):** `https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC`

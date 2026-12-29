@@ -22,6 +22,9 @@ PS2Recomp/ps2xRuntime/src/runner/entry_*.cpp
 mc0/
 mc1/
 *.iso
+*.chd
+*.afs
+*.irx
 *.bin
 *.elf
 *.gs
@@ -40,6 +43,7 @@ mods/mods_state.ini
 
 # Internal config & local state
 basara2.ini
+boss_mod.ini
 controls.ini
 launcher_state.ini
 backups/

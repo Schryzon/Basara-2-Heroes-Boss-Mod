@@ -7,6 +7,28 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.4.0-boss-mod.1] - 2026-12-29 (Boss Mode Fork by Schryzon)
+
+### Added & Improved
+
+- **Boss Mode Mod (`basara_boss_mod.h` / `basara_boss_mod.cpp`):**
+  - Force-loads each character's NPC boss charge motion (`motNo = 97`, optional `seqNo = 97`) on demand from the user's own `LINKDATA.AFS` (`fid = 728 + mapped_pl_id`) into the active stage heap via `cMemory::alloc` (`0x001C54E0`) and relocates it with `MtnOffsetToPhysicalAddress` (`0x001C89C8`), with bone-count parity validation.
+  - Triggers native stage boss SE (`cSndSE::seReq3D`), forced-priority ADX battle cries (`cVoice::playVoice` with `a3 = 0, t0 = 0x08`), and instant SPU2 player shouts (`cPl::plSeReq3D` bank `0`).
+  - Protects active charge-ups with native hyper-armor (`cPl::ckSuperArmor` + poise `+0x670`) and blocks Triangle presses from extending or restarting an active charge (`cPl::sub_move`, `cPl::r0_move`, and `cPl::r1_Tame`).
+  - Grants `+1` Battle Drive stock (`cPl::BasaraDamaLvUp`) whenever a human player's Basara Gauge reaches maximum while keeping the Basara Gauge full.
+  - Adds optional non-destructive Unlock Everything from start (`cGame::gameR1Title`, `cGame::gameR1PlayerSelect`, `cGame::set_SaveDataFromCard`) preserving equipped weapons, armors, skills, costumes, and items.
+  - Persists live configuration in `boss_mod.ini`.
+- **Redesigned `F1` Menu UI (`ps2_debug_panel.cpp`):**
+  - Applied a cohesive Sengoku Sumi Obsidian, Kintsugi Gold, and Vermilion Crimson ImGui theme matching `Basara2_Launcher.exe`.
+  - Promoted **Boss Mode** into a dedicated top-level card-based tab visible in normal Player Mode (with duration presets, live telemetry, and one-click Unlock All).
+  - Added a GPL-3.0-compliant **About & Credits** tab displaying upstream (`krixsan`), fork (`Schryzon`), open-source credits, and legal/license notices.
+
+### Fixed
+
+- **Equipment Select (`cBriefing`) Black Screen (`game_overrides.cpp`):** Removed un-emitted `missingAotEntries` function-table stubs that caused null indirect `JALR` targets when entering Free Battle preparation screens.
+
+---
+
 ## [1.4.0] - 2026-12-23
 
 ### ✨ Added & Improved / Fitur Baru & Peningkatan

@@ -1,12 +1,22 @@
 # 🏆 Credits / Kredit
 
-## 👤 Project Lead & Translator / Pemimpin Proyek & Penerjemah
+## Original Port Creator, Project Lead & Translator / Pembuat Port Asli & Penerjemah
 
-- **krixsan** — Project creator, PC port engineering, launcher UI, **Full English & Indonesian Localization (`Translated by krixsan`)**, clean-vector UI packs, documentation, and QA testing.
-  *(Pembuat proyek, pengembangan port PC, antarmuka launcher, lokalisasi penuh Bahasa Inggris & Indonesia (`Translated by krixsan`), paket UI vector, dokumentasi, dan pengujian QA.)*
+- **krixsan** ([GitHub](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)) — Original project creator, native PC port engineering, Windows/Linux launcher UI, **Full English & Indonesian Localization (`Translated by krixsan`)**, clean-vector UI packs, documentation, and QA testing.
+  *(Pembuat proyek asli, pengembangan port PC native, antarmuka launcher Windows/Linux, lokalisasi penuh Bahasa Inggris & Indonesia (`Translated by krixsan`), paket UI vector, dokumentasi, dan pengujian QA.)*
 - **Discord Community (Discussion, Help & Mods / Diskusi & Bantuan):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
-- **Creator Tip Jar (Optional Personal Support / Apresiasi Kreator Pribadi):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan) *(100% free fan project with zero paywalls; voluntary tips never sell game content / Proyek gratis tanpa paywall)*
-- Contact / Kontak: `krixsan4@gmail.com`
+- **Original Creator Tip Jar (Optional Personal Support / Apresiasi Kreator Asli):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan) *(100% free fan project with zero paywalls; voluntary tips never sell game content / Proyek gratis tanpa paywall)*
+- Original Maintainer Contact / Kontak: `krixsan4@gmail.com`
+
+---
+
+## Boss Mode Fork Maintainer & Mod Author / Pengembang Fork Boss Mode
+
+- **Schryzon** ([GitHub](https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC)) — Creator and maintainer of the **Boss Mode Fork** (GPL-3.0):
+  - Runtime Boss Mode gameplay hooks (`basara_boss_mod.h` / `basara_boss_mod.cpp`): on-demand `LINKDATA.AFS` NPC boss charge motion (`motNo = 97`) force-loader, forced-priority ADX + instant SPU2 boss charge voices, active-charge Triangle input lock, Basara-to-Drive `+1` stock reward, and optional non-destructive Unlock Everything.
+  - Equipment Select (`cBriefing`) indirect-call black-screen fix in `game_overrides.cpp`.
+  - Redesigned in-game `F1` overlay menu UI (Sengoku Sumi Obsidian / Kintsugi Gold / Vermilion Crimson theme, dedicated top-level `Boss Mode` tab, and GPL-3.0 `About & Credits` tab).
+  - *(Pembuat dan pengelola Fork Boss Mode (GPL-3.0): hook gameplay Boss Mode, pemuat paksa animasi charge boss NPC dari `LINKDATA.AFS`, suara charge ADX/SPU2, kunci input Segitiga saat charge, bonus Battle Drive +1 saat Gauge Basara penuh, Unlock Semua non-destruktif, perbaikan layar hitam `cBriefing`, dan desain ulang UI menu `F1`.)*
 
 ---
 

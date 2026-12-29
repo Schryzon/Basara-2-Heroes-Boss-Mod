@@ -1,3 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
+// Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
 #pragma once
 
 #include <cstdint>

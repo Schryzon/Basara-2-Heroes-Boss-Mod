@@ -1,3 +1,5 @@
+// Modified 2026-12-29 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Bound basara::boss_mod overrides for SLPM_668.48 and removed un-emitted missingAotEntries bindings (cBriefing fix).
 #include "game_overrides.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"

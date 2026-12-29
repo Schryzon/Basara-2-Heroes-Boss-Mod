@@ -1,3 +1,5 @@
+// Modified 2026-12-29 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Added Sengoku Obsidian/Gold/Crimson F1 theme, dedicated top-level Boss Mode tab, and GPL-3.0 About & Credits tab.
 #include "ps2_debug_panel.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -3988,60 +3990,6 @@ namespace
             std::snprintf(s_pnachPath, sizeof(s_pnachPath), "%s", chosen);
         }
 
-        ImGui::SeparatorText(uiT("Mod Boss Mode", "Boss Mode Mod"));
-        {
-            basara::boss_mod::Boss_Mod_Config bcfg = basara::boss_mod::get_config();
-            const bool prev_unlock_all = bcfg.unlock_all_enabled;
-            bool b_changed = false;
-
-            b_changed |= ImGui::Checkbox(uiT("Charge-Up Boss Sebelum Skill & Basara###bm_chg", "Boss Charge-Up Before Skills & Basara###bm_chg"), &bcfg.boss_charge_enabled);
-            ImGui::SameLine();
-            ImGui::BeginDisabled(!bcfg.boss_charge_enabled);
-            b_changed |= ImGui::Checkbox(uiT("Hyper-Armor Saat Charge###bm_arm", "Hyper-Armor During Charge###bm_arm"), &bcfg.hyper_armor_enabled);
-            ImGui::EndDisabled();
-
-            b_changed |= ImGui::Checkbox(uiT("Basara Penuh -> +1 Battle Drive###bm_drv", "Basara Full -> +1 Battle Drive###bm_drv"), &bcfg.basara_full_grants_drive);
-            ImGui::SameLine();
-            b_changed |= ImGui::Checkbox(uiT("Buka Semua Sejak Awal###bm_unl", "Unlock Everything From Start###bm_unl"), &bcfg.unlock_all_enabled);
-
-            ImGui::BeginDisabled(!bcfg.boss_charge_enabled);
-            ImGui::SetNextItemWidth(220.0f);
-            b_changed |= ImGui::SliderInt(uiT("Durasi Charge (frame)###bm_dur", "Charge Duration (frames)###bm_dur"), &bcfg.charge_duration_frames, 10, 90);
-            ImGui::SameLine();
-            ImGui::SetNextItemWidth(220.0f);
-            const char *voice_items[] = {"ADX Battle Cry", "ADX Cry + SPU2 Shout", "SPU2 Shout Only"};
-            b_changed |= ImGui::Combo(uiT("Suara Charge###bm_vox", "Charge Voice###bm_vox"), &bcfg.voice_mode, voice_items, 3);
-            ImGui::EndDisabled();
-
-            ImGui::BeginDisabled(!rdram);
-            if (ImGui::SmallButton(uiT("Terapkan Unlock Semua Sekarang###bm_unow", "Apply Unlock All Now###bm_unow")))
-            {
-                if (basara::boss_mod::apply_unlock_all_now(rdram))
-                {
-                    s_status = uiT("Diterapkan: Semua karakter Lv 100, skill, senjata, armor, kostum, item, stage & galeri terbuka",
-                                   "Applied: All characters Lv 100, skills, weapons, armors, costumes, items, stages & gallery unlocked");
-                }
-            }
-            ImGui::EndDisabled();
-
-            ImGui::SameLine();
-            if (ImGui::SmallButton(uiT("Reset Default###bm_rst", "Reset Defaults###bm_rst")))
-            {
-                basara::boss_mod::reset_defaults();
-            }
-            else if (b_changed)
-            {
-                basara::boss_mod::set_config(bcfg);
-                basara::boss_mod::save_config();
-                if (!prev_unlock_all && bcfg.unlock_all_enabled && rdram)
-                    basara::boss_mod::apply_unlock_all_now(rdram);
-            }
-
-            const basara::boss_mod::Boss_Mod_Telemetry bt = basara::boss_mod::get_telemetry();
-            ImGui::TextDisabled("Hooks: %u/8 | Boss Anim: %u | Charges: %u | Drive +1: %u | Unlocks: %u",
-                                bt.hooked_count, bt.boss_mot_loaded_count, bt.boss_charges_count, bt.drive_grants_count, bt.unlock_all_applied_count);
-        }
-
         ImGui::SeparatorText(uiT("Kotak Latihan Tempur / Sandbox (Opsional)", "Combat Sandbox / Practice Modifiers (Opt-in)"));
         {
             bool sbOn = basara::sandbox::enabled();
@@ -4161,6 +4109,378 @@ namespace
             ImGui::TextUnformatted(s_status.c_str());
     }
 
+    namespace ui_theme
+    {
+        constexpr ImVec4 OBSIDIAN{0x0D / 255.f, 0x10 / 255.f, 0x17 / 255.f, 0.96f};
+        constexpr ImVec4 CARD_BG{0x14 / 255.f, 0x18 / 255.f, 0x22 / 255.f, 0.96f};
+        constexpr ImVec4 SURFACE{0x1B / 255.f, 0x20 / 255.f, 0x2D / 255.f, 1.00f};
+        constexpr ImVec4 SURFACE_HOVER{0x25 / 255.f, 0x2C / 255.f, 0x3D / 255.f, 1.00f};
+        constexpr ImVec4 SURFACE_ACTIVE{0x2E / 255.f, 0x37 / 255.f, 0x4C / 255.f, 1.00f};
+        constexpr ImVec4 HAIRLINE{1.00f, 1.00f, 1.00f, 0.10f};
+        constexpr ImVec4 IVORY{0xF4 / 255.f, 0xF1 / 255.f, 0xEA / 255.f, 1.00f};
+        constexpr ImVec4 MUTED{0x9A / 255.f, 0x96 / 255.f, 0x8E / 255.f, 1.00f};
+        constexpr ImVec4 KINTSUGI_GOLD{0xD9 / 255.f, 0xAE / 255.f, 0x57 / 255.f, 1.00f};
+        constexpr ImVec4 KINTSUGI_GOLD_BRIGHT{0xEE / 255.f, 0xC6 / 255.f, 0x6F / 255.f, 1.00f};
+        constexpr ImVec4 KINTSUGI_GOLD_DIM{0xD9 / 255.f, 0xAE / 255.f, 0x57 / 255.f, 0.22f};
+        constexpr ImVec4 CRIMSON{0xC6 / 255.f, 0x22 / 255.f, 0x29 / 255.f, 1.00f};
+        constexpr ImVec4 CRIMSON_HOVER{0xE0 / 255.f, 0x30 / 255.f, 0x38 / 255.f, 1.00f};
+        constexpr ImVec4 CRIMSON_DOWN{0x9D / 255.f, 0x18 / 255.f, 0x1E / 255.f, 1.00f};
+        constexpr ImVec4 EMERALD{0x47 / 255.f, 0xC9 / 255.f, 0x7A / 255.f, 1.00f};
+        constexpr ImVec4 EMERALD_BG{0x47 / 255.f, 0xC9 / 255.f, 0x7A / 255.f, 0.16f};
+        constexpr ImVec4 MUTED_BG{0x9A / 255.f, 0x96 / 255.f, 0x8E / 255.f, 0.16f};
+    } // namespace ui_theme
+
+    void applyBasaraF1Theme()
+    {
+        ImGuiStyle &s = ImGui::GetStyle();
+        s.WindowPadding = ImVec2(14.0f, 12.0f);
+        s.FramePadding = ImVec2(10.0f, 6.0f);
+        s.CellPadding = ImVec2(8.0f, 5.0f);
+        s.ItemSpacing = ImVec2(10.0f, 8.0f);
+        s.ItemInnerSpacing = ImVec2(6.0f, 6.0f);
+        s.ScrollbarSize = 12.0f;
+        s.GrabMinSize = 10.0f;
+
+        s.WindowRounding = 8.0f;
+        s.ChildRounding = 6.0f;
+        s.FrameRounding = 5.0f;
+        s.PopupRounding = 6.0f;
+        s.ScrollbarRounding = 6.0f;
+        s.GrabRounding = 4.0f;
+        s.TabRounding = 5.0f;
+
+        s.WindowBorderSize = 1.0f;
+        s.ChildBorderSize = 1.0f;
+        s.PopupBorderSize = 1.0f;
+        s.FrameBorderSize = 1.0f;
+        s.TabBarBorderSize = 1.0f;
+        s.SeparatorTextBorderSize = 2.0f;
+        s.SeparatorTextPadding = ImVec2(14.0f, 4.0f);
+
+        ImVec4 *c = s.Colors;
+        c[ImGuiCol_Text] = ui_theme::IVORY;
+        c[ImGuiCol_TextDisabled] = ui_theme::MUTED;
+        c[ImGuiCol_WindowBg] = ui_theme::OBSIDIAN;
+        c[ImGuiCol_ChildBg] = ui_theme::CARD_BG;
+        c[ImGuiCol_PopupBg] = ImVec4(0x11 / 255.f, 0x15 / 255.f, 0x1F / 255.f, 0.98f);
+        c[ImGuiCol_Border] = ui_theme::HAIRLINE;
+        c[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+
+        c[ImGuiCol_FrameBg] = ui_theme::SURFACE;
+        c[ImGuiCol_FrameBgHovered] = ui_theme::SURFACE_HOVER;
+        c[ImGuiCol_FrameBgActive] = ui_theme::SURFACE_ACTIVE;
+
+        c[ImGuiCol_TitleBg] = ImVec4(0x0A / 255.f, 0x0C / 255.f, 0x12 / 255.f, 1.0f);
+        c[ImGuiCol_TitleBgActive] = ImVec4(0x12 / 255.f, 0x16 / 255.f, 0x20 / 255.f, 1.0f);
+        c[ImGuiCol_TitleBgCollapsed] = ImVec4(0x0A / 255.f, 0x0C / 255.f, 0x12 / 255.f, 0.85f);
+        c[ImGuiCol_MenuBarBg] = ImVec4(0x11 / 255.f, 0x14 / 255.f, 0x1E / 255.f, 1.0f);
+
+        c[ImGuiCol_ScrollbarBg] = ImVec4(0x0B / 255.f, 0x0D / 255.f, 0x13 / 255.f, 0.65f);
+        c[ImGuiCol_ScrollbarGrab] = ui_theme::SURFACE_HOVER;
+        c[ImGuiCol_ScrollbarGrabHovered] = ui_theme::KINTSUGI_GOLD;
+        c[ImGuiCol_ScrollbarGrabActive] = ui_theme::KINTSUGI_GOLD_BRIGHT;
+
+        c[ImGuiCol_CheckMark] = ui_theme::KINTSUGI_GOLD_BRIGHT;
+        c[ImGuiCol_SliderGrab] = ui_theme::KINTSUGI_GOLD;
+        c[ImGuiCol_SliderGrabActive] = ui_theme::KINTSUGI_GOLD_BRIGHT;
+
+        c[ImGuiCol_Button] = ui_theme::SURFACE;
+        c[ImGuiCol_ButtonHovered] = ui_theme::SURFACE_HOVER;
+        c[ImGuiCol_ButtonActive] = ui_theme::SURFACE_ACTIVE;
+
+        c[ImGuiCol_Header] = ImVec4(0x23 / 255.f, 0x29 / 255.f, 0x39 / 255.f, 0.85f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0xC6 / 255.f, 0x22 / 255.f, 0x29 / 255.f, 0.55f);
+        c[ImGuiCol_HeaderActive] = ui_theme::CRIMSON;
+
+        c[ImGuiCol_Separator] = ImVec4(0xD9 / 255.f, 0xAE / 255.f, 0x57 / 255.f, 0.35f);
+        c[ImGuiCol_SeparatorHovered] = ui_theme::KINTSUGI_GOLD;
+        c[ImGuiCol_SeparatorActive] = ui_theme::KINTSUGI_GOLD_BRIGHT;
+
+        c[ImGuiCol_ResizeGrip] = ui_theme::KINTSUGI_GOLD_DIM;
+        c[ImGuiCol_ResizeGripHovered] = ui_theme::KINTSUGI_GOLD;
+        c[ImGuiCol_ResizeGripActive] = ui_theme::KINTSUGI_GOLD_BRIGHT;
+
+        c[ImGuiCol_Tab] = ui_theme::SURFACE;
+        c[ImGuiCol_TabHovered] = ui_theme::CRIMSON_HOVER;
+        c[ImGuiCol_TabActive] = ui_theme::CRIMSON;
+        c[ImGuiCol_TabUnfocused] = ImVec4(0x15 / 255.f, 0x19 / 255.f, 0x24 / 255.f, 1.0f);
+        c[ImGuiCol_TabUnfocusedActive] = ImVec4(0x88 / 255.f, 0x1B / 255.f, 0x21 / 255.f, 1.0f);
+
+        c[ImGuiCol_TableHeaderBg] = ImVec4(0x18 / 255.f, 0x1D / 255.f, 0x2A / 255.f, 1.0f);
+        c[ImGuiCol_TableBorderStrong] = ui_theme::HAIRLINE;
+        c[ImGuiCol_TableBorderLight] = ImVec4(1.0f, 1.0f, 1.0f, 0.05f);
+        c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+        c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.025f);
+        c[ImGuiCol_TextSelectedBg] = ImVec4(0xD9 / 255.f, 0xAE / 255.f, 0x57 / 255.f, 0.30f);
+    }
+
+    void drawStatusPill(const char *label, const ImVec4 &bg_col, const ImVec4 &fg_col)
+    {
+        const ImVec2 text_sz = ImGui::CalcTextSize(label);
+        const ImVec2 pad(8.0f, 2.0f);
+        const ImVec2 pos = ImGui::GetCursorScreenPos();
+        const ImVec2 size(text_sz.x + pad.x * 2.0f, text_sz.y + pad.y * 2.0f);
+
+        ImGui::Dummy(size);
+        ImDrawList *dl = ImGui::GetWindowDrawList();
+        dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y),
+                          ImGui::ColorConvertFloat4ToU32(bg_col), 4.0f);
+        dl->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
+                    ImGui::ColorConvertFloat4ToU32(ImVec4(fg_col.x, fg_col.y, fg_col.z, 0.45f)), 4.0f);
+        dl->AddText(ImVec2(pos.x + pad.x, pos.y + pad.y),
+                    ImGui::ColorConvertFloat4ToU32(fg_col), label);
+    }
+
+    void drawCardTitle(const char *title)
+    {
+        ImGui::TextColored(ui_theme::KINTSUGI_GOLD_BRIGHT, "%s", title);
+        ImGui::Separator();
+        ImGui::Spacing();
+    }
+
+    void drawMutedNote(const char *text)
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, ui_theme::MUTED);
+        ImGui::TextWrapped("%s", text);
+        ImGui::PopStyleColor();
+    }
+
+    bool drawPrimaryButton(const char *label, const ImVec2 &size = ImVec2(0.0f, 0.0f))
+    {
+        ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::CRIMSON);
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui_theme::CRIMSON_HOVER);
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui_theme::CRIMSON_DOWN);
+        const bool clicked = ImGui::Button(label, size);
+        ImGui::PopStyleColor(3);
+        return clicked;
+    }
+
+    void drawBossModeTab(PS2Runtime &runtime)
+    {
+        uint8_t *rdram = runtime.memory().getRDRAM();
+        static std::string s_bossStatus;
+
+        basara::boss_mod::Boss_Mod_Config cfg = basara::boss_mod::get_config();
+        const basara::boss_mod::Boss_Mod_Telemetry tel = basara::boss_mod::get_telemetry();
+        const bool prev_unlock_all = cfg.unlock_all_enabled;
+        bool changed = false;
+
+        // Top live status banner.
+        if (ImGui::BeginChild("boss-banner", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD_BRIGHT, "%s",
+                               uiT("BOSS MODE MOD — SENGOKU BASARA 2: HEROES", "BOSS MODE MOD — SENGOKU BASARA 2: HEROES"));
+            ImGui::SameLine();
+            const bool any_active = cfg.boss_charge_enabled || cfg.basara_full_grants_drive;
+            drawStatusPill(any_active ? uiT("AKTIF", "ACTIVE") : uiT("NONAKTIF", "STANDBY"),
+                           any_active ? ui_theme::EMERALD_BG : ui_theme::MUTED_BG,
+                           any_active ? ui_theme::EMERALD : ui_theme::MUTED);
+
+            ImGui::Spacing();
+            ImGui::TextColored(ui_theme::MUTED,
+                               "Hooks: %u/8   |   %s: %u   |   %s: %u   |   Battle Drive +1: %u   |   %s: %u",
+                               tel.hooked_count,
+                               uiT("Animasi Boss Dimuat", "Boss Anims Loaded"), tel.boss_mot_loaded_count,
+                               uiT("Charge Dijalankan", "Charges Triggered"), tel.boss_charges_count,
+                               tel.drive_grants_count,
+                               uiT("Unlock Diterapkan", "Unlocks Applied"), tel.unlock_all_applied_count);
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Card 1: Combat Mechanics.
+        if (ImGui::BeginChild("boss-combat-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("MEKANIK PERTEMPURAN BOSS", "BOSS COMBAT MECHANICS"));
+
+            changed |= ImGui::Checkbox(
+                uiT("Charge-Up Boss Sebelum Skill Unik & Basara Art###bm_chg",
+                    "Boss Charge-Up Before Unique Skills & Basara Art###bm_chg"),
+                &cfg.boss_charge_enabled);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Memainkan animasi charge boss NPC (motNo=97), aura, dan suara sebelum Skill (Segitiga) serta Basara penuh (Lingkaran).",
+                              "Plays each character's force-loaded NPC boss charge animation (motNo=97), aura, and voice before Unique Skills (Triangle) and full-gauge Basara Arts (Circle)."));
+            drawMutedNote(uiT("Menekan Segitiga saat aura aktif tidak akan memperpanjang durasi charge. Tidak berlaku untuk Guard (R1).",
+                              "Pressing Triangle while the aura is active never extends or resets charge duration. Never triggers on Guard (R1)."));
+            ImGui::Unindent(24.0f);
+
+            ImGui::Spacing();
+            ImGui::BeginDisabled(!cfg.boss_charge_enabled);
+            changed |= ImGui::Checkbox(
+                uiT("Hyper-Armor Selama Charge-Up###bm_arm", "Hyper-Armor During Charge-Up###bm_arm"),
+                &cfg.hyper_armor_enabled);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Mencegah knockback atau stagger saat sedang charge menggunakan super-armor native game.",
+                              "Prevents knockback and stagger during the charge window using Capcom's native super-armor flag."));
+            ImGui::Unindent(24.0f);
+            ImGui::EndDisabled();
+
+            ImGui::Spacing();
+            changed |= ImGui::Checkbox(
+                uiT("Gauge Basara Penuh -> +1 Battle Drive###bm_drv", "Basara Gauge Full -> +1 Battle Drive###bm_drv"),
+                &cfg.basara_full_grants_drive);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Memberikan +1 stok Sengoku Drive tiap kali Gauge Basara mencapai penuh, sambil tetap mempertahankan Gauge Basara penuh.",
+                              "Grants +1 Sengoku Drive stock whenever your Basara Gauge fills to max, while keeping the Basara Gauge full."));
+            ImGui::Unindent(24.0f);
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Card 2: Charge Timing & Voice Tuning.
+        if (ImGui::BeginChild("boss-tuning-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("DURASI CHARGE & SUARA", "CHARGE TIMING & VOICE"));
+
+            ImGui::BeginDisabled(!cfg.boss_charge_enabled);
+
+            ImGui::SetNextItemWidth(300.0f);
+            changed |= ImGui::SliderInt(
+                uiT("Durasi Charge (frame)###bm_dur", "Charge Duration (frames)###bm_dur"),
+                &cfg.charge_duration_frames, 10, 90);
+            ImGui::SameLine();
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "(%.2fs @ 60 FPS)", cfg.charge_duration_frames / 60.0f);
+
+            ImGui::AlignTextToFramePadding();
+            ImGui::TextColored(ui_theme::MUTED, "%s", uiT("Preset Cepat:", "Quick Presets:"));
+            ImGui::SameLine();
+            if (ImGui::SmallButton(uiT("Cepat (18f)###bm_p18", "Snappy (18f)###bm_p18")))
+            {
+                cfg.charge_duration_frames = 18;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(uiT("Standar (30f)###bm_p30", "Standard (30f)###bm_p30")))
+            {
+                cfg.charge_duration_frames = 30;
+                changed = true;
+            }
+            ImGui::SameLine();
+            if (ImGui::SmallButton(uiT("Dramatis (45f)###bm_p45", "Dramatic (45f)###bm_p45")))
+            {
+                cfg.charge_duration_frames = 45;
+                changed = true;
+            }
+
+            ImGui::Spacing();
+            ImGui::SetNextItemWidth(300.0f);
+            const char *voice_items[] = {"ADX Battle Cry", "ADX Cry + SPU2 Shout", "SPU2 Shout Only"};
+            changed |= ImGui::Combo(
+                uiT("Mode Suara Charge###bm_vox", "Charge Voice Mode###bm_vox"),
+                &cfg.voice_mode, voice_items, 3);
+            drawMutedNote(uiT("Memicu SE boss stage native (jika tersedia), suara ADX prioritas paksa, dan teriakan SPU2 instan.",
+                              "Triggers native stage boss SE (when resident), forced-priority ADX battle cries, and instant SPU2 player shouts."));
+
+            ImGui::EndDisabled();
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Card 3: Progression & Save Unlocks.
+        if (ImGui::BeginChild("boss-unlock-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("PROGRESI & UNLOCK SEMUA", "PROGRESSION & FULL UNLOCK"));
+
+            changed |= ImGui::Checkbox(
+                uiT("Buka Semua Sejak Awal Permainan (Non-Destruktif)###bm_unl",
+                    "Unlock Everything From Start (Non-Destructive)###bm_unl"),
+                &cfg.unlock_all_enabled);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Membuka 30 karakter (Lv 100), 8 Skill, 8 Senjata, 3 Armor, Kostum, 183 Item, Extreme, Turnamen, 79 Stage & Galeri tanpa menimpa perlengkapan yang sedang dipakai.",
+                              "Unlocks all 30 characters (Lv 100), 8 Skills, 8 Weapons, 3 Armors, Costumes, 183 Items, Extreme difficulty, Tournament, 79 Stages & Gallery without overwriting equipped loadouts."));
+            ImGui::Unindent(24.0f);
+
+            ImGui::Spacing();
+            ImGui::BeginDisabled(!rdram);
+            if (drawPrimaryButton(uiT("Terapkan Unlock Semua Sekarang###bm_unow", "Apply Unlock All Now###bm_unow")))
+            {
+                if (basara::boss_mod::apply_unlock_all_now(rdram))
+                {
+                    s_bossStatus = uiT("Berhasil diterapkan: Semua karakter, perlengkapan, stage, dan galeri telah terbuka.",
+                                       "Applied: All characters, skills, weapons, armors, costumes, items, stages, and gallery unlocked.");
+                }
+            }
+            ImGui::EndDisabled();
+
+            ImGui::SameLine();
+            if (ImGui::Button(uiT("Reset Pengaturan Boss Mode###bm_rst", "Reset Boss Mode Defaults###bm_rst")))
+            {
+                basara::boss_mod::reset_defaults();
+                s_bossStatus = uiT("Pengaturan Boss Mode dikembalikan ke default (boss_mod.ini).",
+                                   "Boss Mode settings reset to defaults (boss_mod.ini).");
+                changed = false;
+            }
+
+            if (!s_bossStatus.empty())
+            {
+                ImGui::Spacing();
+                ImGui::TextColored(ui_theme::EMERALD, "%s", s_bossStatus.c_str());
+            }
+        }
+        ImGui::EndChild();
+
+        if (changed)
+        {
+            basara::boss_mod::set_config(cfg);
+            basara::boss_mod::save_config();
+            if (!prev_unlock_all && cfg.unlock_all_enabled && rdram)
+            {
+                basara::boss_mod::apply_unlock_all_now(rdram);
+                s_bossStatus = uiT("Unlock Semua diaktifkan dan diterapkan ke RAM save saat ini.",
+                                   "Unlock Everything enabled and applied to active save RAM.");
+            }
+        }
+    }
+
+    void drawAboutCreditsTab()
+    {
+        if (ImGui::BeginChild("about-credits-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("KREDIT & PEMBUAT", "CREDITS & ATTRIBUTION"));
+
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
+                               uiT("Pembuat Port PC Asli & Lokalisasi EN/ID:", "Original PC Port Creator & EN/ID Localization:"));
+            ImGui::BulletText("krixsan — https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC");
+            ImGui::Indent(16.0f);
+            drawMutedNote(uiT("Port PC native, runtime PS2Recomp khusus Basara 2, launcher Windows/Linux, dan terjemahan penuh EN/ID.",
+                              "Native PC port architecture, Basara 2 runtime overrides, Windows/Linux launchers, and full EN/ID localization."));
+            ImGui::Unindent(16.0f);
+
+            ImGui::Spacing();
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
+                               uiT("Pengembang Fork Boss Mode & UI Menu:", "Boss Mode Fork Maintainer & Menu UI:"));
+            ImGui::BulletText("Schryzon — https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC");
+            ImGui::Indent(16.0f);
+            drawMutedNote(uiT("Mod Boss Mode (force-load animasi charge NPC, suara boss, kunci input Segitiga, Basara->Drive +1, Unlock Semua non-destruktif), perbaikan cBriefing, dan desain ulang menu F1.",
+                              "Boss Mode Mod (force-loaded NPC charge animations, boss voices, active-charge Triangle lock, Basara-to-Drive +1, non-destructive Unlock All), cBriefing fix, and F1 menu redesign."));
+            ImGui::Unindent(16.0f);
+
+            ImGui::Spacing();
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
+                               uiT("Fondasi Open-Source:", "Open-Source Foundation:"));
+            ImGui::BulletText("PS2Recomp, Dear ImGui, Raylib, SDL2, stb, and PCSX2 hardware documentation.");
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        if (ImGui::BeginChild("about-legal-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("LISENSI GNU GPL v3.0 & PENAFIAN HUKUM", "GNU GPL v3.0 LICENSE & LEGAL NOTICE"));
+
+            ImGui::TextWrapped("%s",
+                               uiT("Perangkat lunak ini adalah fork komunitas tidak resmi berlisensi GNU General Public License v3.0 (GPL-3.0). Disediakan APA ADANYA (AS-IS) tanpa jaminan apa pun; lihat berkas LICENSE dan DISCLAIMER.md di repositori.",
+                                   "This software is an unofficial community fork licensed under the GNU General Public License v3.0 (GPL-3.0). Provided AS-IS with NO WARRANTY of any kind; see LICENSE and DISCLAIMER.md in the repository."));
+            ImGui::Spacing();
+            drawMutedNote(uiT("Sengoku Basara 2: Heroes adalah hak cipta (C) Capcom Co., Ltd. Proyek ini 100% gratis, non-komersial, dan tidak menyertakan aset game berhak cipta. Kamu wajib memiliki salinan legal PS2 (SLPM-66848) sendiri.",
+                              "Sengoku Basara 2: Heroes is copyright (C) Capcom Co., Ltd. This project is 100% free, non-commercial, and includes zero copyrighted game assets. You must supply your own legal PS2 copy (SLPM-66848)."));
+        }
+        ImGui::EndChild();
+    }
+
 #endif
 }
 void PS2DebugPanel::initialize()
@@ -4169,6 +4489,7 @@ void PS2DebugPanel::initialize()
     if (!m_initialized)
     {
         rlImGuiSetup(true);
+        applyBasaraF1Theme();
         if (basara::recomp_launcher::hasDataDir())
         {
             static std::string s_imguiIniPath = basara::recomp_launcher::dataPath("imgui.ini").string();
@@ -4251,20 +4572,33 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
 
     rlImGuiBegin();
 
-    const float maxW = std::max(360.0f, static_cast<float>(GetScreenWidth()) - 24.0f);
-    const float maxH = std::max(280.0f, static_cast<float>(GetScreenHeight()) - 24.0f);
-    ImGui::SetNextWindowPos(ImVec2(12.0f, 12.0f), ImGuiCond_FirstUseEver);
-    ImGui::SetNextWindowSize(ImVec2(std::min(740.0f, maxW), std::min(420.0f, maxH)), ImGuiCond_FirstUseEver);
+    const float screenW = static_cast<float>(GetScreenWidth());
+    const float screenH = static_cast<float>(GetScreenHeight());
+    const float maxW = std::max(400.0f, screenW - 32.0f);
+    const float maxH = std::max(320.0f, screenH - 32.0f);
+    const float initW = std::min(920.0f, maxW);
+    const float initH = std::min(580.0f, maxH);
+    ImGui::SetNextWindowPos(ImVec2(std::max(16.0f, (screenW - initW) * 0.5f),
+                                   std::max(16.0f, (screenH - initH) * 0.5f)),
+                            ImGuiCond_FirstUseEver);
+    ImGui::SetNextWindowSize(ImVec2(initW, initH), ImGuiCond_FirstUseEver);
     static bool s_devMode = false;
     const char *wndTitle = s_devMode
-        ? uiT("Sengoku Basara 2 - Pengaturan & Debugger (F1)###BasaraDbgWnd",
-              "Sengoku Basara 2 - Settings & Debugger (F1)###BasaraDbgWnd")
-        : uiT("Sengoku Basara 2 - Pengaturan (F1)###BasaraDbgWnd",
-              "Sengoku Basara 2 - Settings (F1)###BasaraDbgWnd");
+        ? uiT("Sengoku Basara 2: Heroes — Boss Mode & Debugger (F1)###BasaraDbgWnd",
+              "Sengoku Basara 2: Heroes — Boss Mode & Debugger (F1)###BasaraDbgWnd")
+        : uiT("Sengoku Basara 2: Heroes — Menu & Boss Mode (F1)###BasaraDbgWnd",
+              "Sengoku Basara 2: Heroes — Settings & Boss Mode (F1)###BasaraDbgWnd");
     if (ImGui::Begin(wndTitle, &m_visible, ImGuiWindowFlags_MenuBar))
     {
         if (ImGui::BeginMenuBar())
         {
+            const basara::boss_mod::Boss_Mod_Config top_cfg = basara::boss_mod::get_config();
+            const bool boss_on = top_cfg.boss_charge_enabled || top_cfg.basara_full_grants_drive;
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD_BRIGHT, "BASARA 2");
+            ImGui::SameLine();
+            ImGui::TextColored(boss_on ? ui_theme::EMERALD : ui_theme::MUTED,
+                               boss_on ? "[Boss Mode ON]" : "[Boss Mode OFF]");
+            ImGui::SameLine(0.0f, 18.0f);
             ImGui::Checkbox(uiT("Mode Developer###dev_mode", "Developer Mode###dev_mode"), &s_devMode);
             if (s_devMode)
                 ImGui::MenuItem(uiT("Register###reg_mi", "Registers###reg_mi"), nullptr, &m_showRegisters);
@@ -4278,6 +4612,11 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
                 drawSettingsTab(s_devMode);
                 ImGui::EndTabItem();
             }
+            if (ImGui::BeginTabItem(uiT("Boss Mode###BossMode", "Boss Mode###BossMode")))
+            {
+                drawBossModeTab(runtime);
+                ImGui::EndTabItem();
+            }
             if (ImGui::BeginTabItem(uiT("Kontrol###Controls", "Controls###Controls")))
             {
                 drawControlsTab();
@@ -4289,6 +4628,11 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
             if (ImGui::BeginTabItem(featLbl))
             {
                 drawRemasterTab(runtime, s_devMode);
+                ImGui::EndTabItem();
+            }
+            if (ImGui::BeginTabItem(uiT("Tentang & Kredit###AboutCredits", "About & Credits###AboutCredits")))
+            {
+                drawAboutCreditsTab();
                 ImGui::EndTabItem();
             }
             if (s_devMode)

@@ -1,14 +1,32 @@
-# ⚔️ Sengoku Basara 2: Heroes — Native PC Port
+# Sengoku Basara 2: Heroes — Native PC Port (Boss Mode Fork)
+
+> **Community Fork Notice / Pemberitahuan Fork Komunitas (GPL-3.0)**
+>
+> **EN:** This is an unofficial community fork maintained by **[Schryzon](https://github.com/Schryzon)** based on the original native PC port and localization created by **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (built on `PS2Recomp`). All upstream port engineering, launcher tools, and English/Indonesian translations remain credited to **krixsan** and upstream contributors. This fork adds **Boss Mode gameplay hooks**, an overhauled **Sengoku-themed `F1` menu UI**, and the **Equipment Select (`cBriefing`) black-screen fix**, remaining 100% free and licensed under **GNU GPL-3.0**.
+>
+> **ID:** Repositori ini adalah fork komunitas tidak resmi yang dikelola oleh **[Schryzon](https://github.com/Schryzon)** berdasarkan port PC native dan lokalisasi asli karya **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (berbasis `PS2Recomp`). Seluruh rekayasa port asli, launcher, dan terjemahan EN/ID tetap merupakan karya **krixsan** dan kontributor upstream. Fork ini menambahkan **Boss Mode**, desain ulang **menu `F1` bertema Sengoku**, serta perbaikan layar hitam **Equipment Select (`cBriefing`)**, tetap 100% gratis di bawah lisensi **GNU GPL-3.0**.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
 ![Title Screen](screenshots/01_title_screen.png)
 
-> ⚠️ **Legal Notice / Pemberitahuan Legal**
+> **Legal Notice / Pemberitahuan Legal**
 >
 > **EN:** This project is an unofficial, fan-made native PC port wrapper. **No copyrighted game files are included.** You MUST own a legal copy of *Sengoku Basara 2: Heroes* (PS2, Japan, `SLPM-66848`) and provide your own game files. See [DISCLAIMER.md](DISCLAIMER.md).
 >
 > **ID:** Proyek ini adalah wrapper port PC native tidak resmi buatan penggemar. **Tidak ada file game berhak cipta yang disertakan.** Kamu WAJIB memiliki salinan legal *Sengoku Basara 2: Heroes* (PS2, region Jepang, `SLPM-66848`) dan menyiapkan file game sendiri. Lihat [DISCLAIMER.md](DISCLAIMER.md).
+
+---
+
+## Boss Mode Fork Additions (by Schryzon)
+
+- **Authentic NPC Boss Charge-Up Before Skills & Basara Arts:** Playable characters perform their force-loaded NPC boss charge animation (`motNo = 97`, loaded on demand from the user's own `LINKDATA.AFS` into the active stage heap and relocated with `MtnOffsetToPhysicalAddress`), boss charge aura VFX, and native hyper-armor before executing Unique Skills (Triangle) and full-gauge Basara Arts (Circle). Never triggers on Guard (`R1`).
+- **Boss Charge Voices:** Fires native stage boss SE (`cSndSE::seReq3D` when resident), forced-priority ADX battle cries (`cVoice::playVoice`), and instant SPU2 player shouts (`cPl::plSeReq3D`), selectable live in `F1 -> Boss Mode`.
+- **Active-Charge Triangle Lock:** Pressing or mashing Triangle while the charge aura is active never extends or restarts the charge timer.
+- **Basara Gauge Full -> +1 Battle Drive:** Grants `+1` Sengoku Drive stock each time your Basara Gauge fills completely while keeping the Basara Gauge full.
+- **Optional Non-Destructive Unlock Everything:** Optional toggle (editable in `F1 -> Boss Mode` and `boss_mod.ini`) to unlock all 30 characters at Lv 100, 8 Unique Skills (Lv 3), 8 Weapons (Lv 100), 3 Armors (Lv 100), Costumes 1 & 2, 183 Items (Lv 100), Extreme difficulty, Grand Tournament, 79 stages, 9,999,999 money, and Gallery entries without overwriting equipped loadouts.
+- **Redesigned `F1` Menu UI:** Sumi Obsidian, Kintsugi Gold, and Vermilion Crimson Sengoku palette matching `Basara2_Launcher.exe`, dedicated top-level `Boss Mode` tab (always accessible without enabling Developer Mode), and GPL-3.0 `About & Credits` tab.
+- **Equipment Select (`cBriefing`) Black-Screen Fix:** Removed un-emitted AOT sub-entry stubs that caused indirect `JALR` null branches when entering Free Battle preparation menus.
 
 ---
 
@@ -97,11 +115,13 @@
 
 ---
 
-## 💬 Community, Credits & Contact / Komunitas & Kontak
+## Community, Credits & Contact / Komunitas & Kontak
 
-- **Translation & Port Lead:** `Translated by krixsan` — 100% Free Fan Project (*Gratis / Dilarang Dijual / Not for Sale*)
-- **Discord Server (Discussion, Help & Mods / Diskusi & Bantuan):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
-- **Support Creator (Optional Personal Tip Jar / Apresiasi Kreator Pribadi):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan)
-  *(All releases, translations, and UI packs are 100% free with zero paywalls. Voluntary personal tips support `krixsan` as an independent creator and never grant or sell game content. / Seluruh rilis, terjemahan, dan mod 100% gratis tanpa konten berbayar; dukungan bersifat pribadi dan sukarela untuk kreator.)*
-- **Bug Reports:** [GitHub Issues](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/issues)
-- **Legal / Takedown Inquiries:** `krixsan4@gmail.com`
+- **Original Port Creator & Localization Lead:** [krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC) (`Translated by krixsan`) — 100% Free Fan Project (*Gratis / Dilarang Dijual / Not for Sale*)
+- **Boss Mode Fork Maintainer & UI Redesign:** [Schryzon](https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC) — Unofficial GPL-3.0 Community Fork
+- **Upstream Discord Server (krixsan's Community, Help & Mods):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
+- **Support Original Creator krixsan (Optional Personal Tip Jar):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan)
+  *(All releases, translations, and UI packs are 100% free with zero paywalls. Voluntary personal tips support `krixsan` as an independent creator and never grant or sell game content.)*
+- **Fork Bug Reports (Boss Mode & Fork UI):** [Schryzon Fork Issues](https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC/issues) *(Please do not report Boss Mode fork issues to upstream `krixsan`.)*
+- **Upstream Bug Reports (Original Port):** [krixsan Upstream Issues](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC/issues)
+- **Upstream Legal / Takedown Inquiries:** `krixsan4@gmail.com`
