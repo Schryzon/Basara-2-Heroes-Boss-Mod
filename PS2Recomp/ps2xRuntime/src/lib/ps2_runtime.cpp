@@ -1,3 +1,5 @@
+// Modified 2026-12-30 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay whenever Boss Mode is active.
 #include "ps2_runtime.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
@@ -21,6 +23,7 @@
 #include "runtime/ps2_wasapi_audio.h"
 #include "runtime/ps2_mtvu.h"
 #include "runtime/basara_settings.h"
+#include "runtime/basara_boss_mod.h"
 #include "runtime/ps2_pad.h"
 #include "runtime/subtitle_overlay.h"
 #include "runtime/text_overlay.h"
@@ -4964,44 +4967,97 @@ void main()
         if (!suppressToastThisFrame)
         {
             if (!ps2x::gs_dump::g_replayActive.load(std::memory_order_acquire) &&
-                !basara::settings::uiOverlayVisible() &&
-                (basara::settings::textLanguage() != 0 || basara::settings::subtitleLang() != 0))
+                !basara::settings::uiOverlayVisible())
             {
+                const bool showKrixsanBase = (basara::settings::textLanguage() != 0 || basara::settings::subtitleLang() != 0);
+                const bool bossActive = basara::boss_mod::is_boss_mod_active();
+                const uint32_t bossSeq = basara::boss_mod::get_activation_seq();
+
                 static bool s_bootCreditStarted = false;
+                static uint32_t s_lastBossSeq = 0u;
                 static std::chrono::steady_clock::time_point s_bootCreditT0;
+                static bool s_creditVisible = false;
+
                 if (!s_bootCreditStarted)
                 {
                     s_bootCreditStarted = true;
-                    s_bootCreditT0 = std::chrono::steady_clock::now();
+                    s_lastBossSeq = bossSeq;
+                    if (showKrixsanBase || bossActive)
+                    {
+                        s_bootCreditT0 = std::chrono::steady_clock::now();
+                        s_creditVisible = true;
+                    }
                 }
-                const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_bootCreditT0).count();
-                if (elapsed >= 0.0f && elapsed < 4.8f)
+                else if (bossSeq != s_lastBossSeq)
                 {
-                    float alpha = 1.0f;
-                    if (elapsed < 0.35f)
-                        alpha = elapsed / 0.35f;
-                    else if (elapsed > 3.6f)
-                        alpha = (4.8f - elapsed) / 1.2f;
-                    alpha = std::clamp(alpha, 0.0f, 1.0f);
+                    s_lastBossSeq = bossSeq;
+                    if (bossActive)
+                    {
+                        s_bootCreditT0 = std::chrono::steady_clock::now();
+                        s_creditVisible = true;
+                    }
+                }
 
-                    const char *creditTxt = basara::settings::uiIndonesian()
-                                                ? "Translated by krixsan  \xC2\xB7  Proyek Fan Gratis (Dilarang Dijual)"
-                                                : "Translated by krixsan  \xC2\xB7  Free Fan Project (Not for Sale)";
-                    const Font uiFnt = basara::text_overlay::getUiFontHost();
-                    const float fsz = 17.0f;
-                    const float sp = 0.4f;
-                    const float tw = basara::text_overlay::measureLineWidth(uiFnt, creditTxt, fsz, sp);
-                    const float padX = 12.0f;
-                    const float padY = 6.0f;
-                    const int boxW = static_cast<int>(std::ceil(tw + padX * 2.0f));
-                    const int boxH = static_cast<int>(std::ceil(fsz + padY * 2.0f));
-                    const int bx = std::max(12, GetScreenWidth() - boxW - 16);
-                    const int by = std::max(12, GetScreenHeight() - boxH - 14);
-                    DrawRectangle(bx, by, boxW, boxH, Color{14, 17, 24, static_cast<unsigned char>(210.0f * alpha)});
-                    DrawRectangleLines(bx, by, boxW, boxH, Color{217, 174, 87, static_cast<unsigned char>(165.0f * alpha)});
-                    basara::text_overlay::drawTextShadowed(
-                        uiFnt, creditTxt, static_cast<float>(bx) + padX, static_cast<float>(by) + padY, fsz, sp,
-                        Color{242, 236, 222, static_cast<unsigned char>(255.0f * alpha)});
+                if (s_creditVisible && (showKrixsanBase || bossActive))
+                {
+                    const float elapsed = std::chrono::duration<float>(std::chrono::steady_clock::now() - s_bootCreditT0).count();
+                    if (elapsed >= 4.8f)
+                    {
+                        s_creditVisible = false;
+                    }
+                    else if (elapsed >= 0.0f)
+                    {
+                        float alpha = 1.0f;
+                        if (elapsed < 0.35f)
+                            alpha = elapsed / 0.35f;
+                        else if (elapsed > 3.6f)
+                            alpha = (4.8f - elapsed) / 1.2f;
+                        alpha = std::clamp(alpha, 0.0f, 1.0f);
+
+                        const char *creditTxt = basara::settings::uiIndonesian()
+                                                    ? "Translated by krixsan  \xC2\xB7  Proyek Fan Gratis (Dilarang Dijual)"
+                                                    : "Translated by krixsan  \xC2\xB7  Free Fan Project (Not for Sale)";
+                        std::string bossCreditTxt;
+                        if (bossActive)
+                        {
+                            const auto bcfg = basara::boss_mod::get_config();
+                            bossCreditTxt = std::string("Boss Mod by Schryzon  \xC2\xB7  ") +
+                                            basara::boss_mod::get_difficulty_name(bcfg.boss_difficulty);
+                        }
+
+                        const Font uiFnt = basara::text_overlay::getUiFontHost();
+                        const float fsz = 17.0f;
+                        const float bossFsz = 16.0f;
+                        const float sp = 0.4f;
+                        const float lineGap = 4.0f;
+                        const float padX = 12.0f;
+                        const float padY = 6.0f;
+
+                        const float tw1 = basara::text_overlay::measureLineWidth(uiFnt, creditTxt, fsz, sp);
+                        const float tw2 = bossActive
+                                              ? basara::text_overlay::measureLineWidth(uiFnt, bossCreditTxt.c_str(), bossFsz, sp)
+                                              : 0.0f;
+                        const float tw = std::max(tw1, tw2);
+                        const float totalTextH = bossActive ? (fsz + lineGap + bossFsz) : fsz;
+                        const int boxW = static_cast<int>(std::ceil(tw + padX * 2.0f));
+                        const int boxH = static_cast<int>(std::ceil(totalTextH + padY * 2.0f));
+                        const int bx = std::max(12, GetScreenWidth() - boxW - 16);
+                        const int by = std::max(12, GetScreenHeight() - boxH - 14);
+                        DrawRectangle(bx, by, boxW, boxH, Color{14, 17, 24, static_cast<unsigned char>(210.0f * alpha)});
+                        DrawRectangleLines(bx, by, boxW, boxH, Color{217, 174, 87, static_cast<unsigned char>(165.0f * alpha)});
+                        basara::text_overlay::drawTextShadowed(
+                            uiFnt, creditTxt, static_cast<float>(bx) + padX, static_cast<float>(by) + padY, fsz, sp,
+                            Color{242, 236, 222, static_cast<unsigned char>(255.0f * alpha)});
+                        if (bossActive)
+                        {
+                            basara::text_overlay::drawTextShadowed(
+                                uiFnt, bossCreditTxt.c_str(),
+                                static_cast<float>(bx) + padX,
+                                static_cast<float>(by) + padY + fsz + lineGap,
+                                bossFsz, sp,
+                                Color{238, 198, 111, static_cast<unsigned char>(255.0f * alpha)});
+                        }
+                    }
                 }
             }
             std::string toastMsg;

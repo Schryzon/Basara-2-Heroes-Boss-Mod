@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
 // Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
+// Updated 2026-12-30: Added 4-tier Boss Mode difficulties and fixed native boss charge SE bank lookup.
 #pragma once
 
 #include <cstdint>
@@ -16,12 +17,21 @@ namespace basara::boss_mod
         VOICE_MODE_SPU2_ONLY = 2
     };
 
+    enum Boss_Difficulty : int
+    {
+        DIFF_EASY = 0,
+        DIFF_NORMAL = 1,
+        DIFF_HARD = 2,
+        DIFF_EXTREME = 3
+    };
+
     struct Boss_Mod_Config
     {
         bool basara_full_grants_drive = true;
         bool boss_charge_enabled = true;
         bool hyper_armor_enabled = true;
         bool unlock_all_enabled = true;
+        int boss_difficulty = DIFF_NORMAL;
         int charge_duration_frames = 30;
         int voice_mode = VOICE_MODE_ADX_AND_SPU2;
     };
@@ -31,6 +41,7 @@ namespace basara::boss_mod
         uint32_t drive_grants_count = 0u;
         uint32_t boss_charges_count = 0u;
         uint32_t boss_mot_loaded_count = 0u;
+        uint32_t native_boss_se_count = 0u;
         uint32_t unlock_all_applied_count = 0u;
         uint32_t hooked_count = 0u;
     };
@@ -41,6 +52,10 @@ namespace basara::boss_mod
 
     Boss_Mod_Config get_config();
     void set_config(const Boss_Mod_Config &cfg);
+
+    bool is_boss_mod_active();
+    const char *get_difficulty_name(int diff);
+    uint32_t get_activation_seq();
 
     Boss_Mod_Telemetry get_telemetry();
 

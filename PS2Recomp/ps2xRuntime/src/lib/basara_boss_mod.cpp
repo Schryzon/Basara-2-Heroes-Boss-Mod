@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
 // Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
+// Updated 2026-12-30: Added 4 Boss Mode difficulties (Easy/Normal/Hard/Extreme) and fixed native boss charge SE bank lookup.
 #include "runtime/basara_boss_mod.h"
 
 #include "Kernel/Stubs/CD.h"
@@ -38,18 +39,24 @@ namespace basara::boss_mod
             ADDR_R0_MOVE = 0x001DB760u,
             ADDR_SUB_MOVE = 0x001DBCD8u,
             ADDR_R1_TAME = 0x001E3048u,
+            ADDR_PL_GAUGE_CALC = 0x001E8CE0u,
+            ADDR_GET_PL_ID = 0x001EA8A0u,
             ADDR_BASARA_DAMA_LV_UP = 0x001EB3A0u,
+            ADDR_BASARA_DAMA_LV_UP_SUB = 0x001EB3F8u,
             ADDR_CK_SUPER_ARMOR = 0x001F7FF8u,
             ADDR_DEL_ATK_EFFECT = 0x001F87D8u,
+            ADDR_BASARA_DAMA_START_CHECK = 0x001F8D48u,
             ADDR_SP_ADD = 0x001F9848u,
             ADDR_PL_SE_REQ_3D = 0x001FAED8u,
+            ADDR_PL_SP_COMBO_START = 0x001FC408u,
             ADDR_SND_SE_REQ_3D = 0x00218468u,
             ADDR_PLAY_VOICE = 0x00237608u,
             ADDR_ALLOC_FILENAME = 0x003C35A0u,
             ADDR_GLOBAL_C_GAME = 0x004DEF80u,
             ADDR_GLOBAL_C_SND_SE = 0x0052E8E0u,
             ADDR_GLOBAL_C_VOICE = 0x0052FDA8u,
-            ADDR_GLOBAL_C_MEMORY = 0x0055A7C0u
+            ADDR_GLOBAL_C_MEMORY = 0x0055A7C0u,
+            ADDR_GLOBAL_CSE_BANKS = 0x00562940u
         };
 
         // Verified static save-data addresses in SLPM_668.48 (cGame @ 0x004DEF80).
@@ -71,9 +78,11 @@ namespace basara::boss_mod
             ACTION_WAIT = 0u,
             ACTION_GUARD_LOOP = 2u,
             ACTION_TAME = 14u,
+            ACTION_PROVOKE = 15u,
             ACTION_RYUHA_MIN = 21u,
             ACTION_RYUHA_MAX = 30u,
             ACTION_SP_COMBO = 31u,
+            ACTION_BASARA_DAMA = 34u,
             ACTION_DIE_PROC = 45u,
             ACTION_FLY_DIE_PROC = 46u,
             ACTION_EVENT = 47u
@@ -87,6 +96,8 @@ namespace basara::boss_mod
             OFF_RNO1 = 0x4E5u,
             OFF_RNO2 = 0x4E6u,
             OFF_FLAGS_4F0 = 0x4F0u,
+            OFF_HP = 0x4F8u,
+            OFF_HP_MAX = 0x564u,
             OFF_POISE_TIMER = 0x670u,
             OFF_STATUS_7A0 = 0x7A0u,
             OFF_STATUS_7A8 = 0x7A8u,
@@ -99,19 +110,32 @@ namespace basara::boss_mod
             OFF_PAD_TRIG = 0x8B8u,
             OFF_BASARA_CUR = 0x9B4u,
             OFF_BASARA_MAX = 0x9BCu,
+            OFF_BASARA_EXT_CUR = 0x9C4u,
             OFF_PL_ID = 0xA36u,
             OFF_DRIVE_CUR = 0xA3Du,
-            OFF_DRIVE_MAX = 0xA3Eu
+            OFF_DRIVE_MAX = 0xA3Eu,
+            OFF_DRIVE_TIMER = 0xA40u
         };
 
         constexpr uint32_t OFF_ROOM_BOSS_SE_BANK = 0xC4Cu;
+        constexpr uint32_t MAX_CSE_BANK_SLOTS = 64u;
         constexpr uint32_t FLAG_PLAYER_MASK = 0x00000003u;
         constexpr uint32_t FLAG_DEAD_4F0 = 0x00000100u;
         constexpr uint32_t FLAG_DEAD_7A8 = 0x20000000u;
         constexpr uint32_t FLAG_AIRBORNE_7A8 = 0x00000200u;
+        constexpr uint32_t FLAG_DRIVE_ACTIVE_7A8 = 0x00800000u;
+        constexpr uint32_t FLAG_SP_LOCK_7A0 = 0x00001000u;
+        constexpr uint32_t FLAG_SP_LOCK_7A8 = 0x00001040u;
         constexpr uint32_t FLAG_SUPER_ARMOR_7A0 = 0x00040000u;
         constexpr uint32_t PAD_BUF_SKILL_BIT = 0x00000001u;
+        constexpr uint32_t PAD_BUF_BASARA_BIT = 0x00000020u;
         constexpr uint32_t PAD_MASK_SKILL = 0x00000010u;
+        constexpr uint32_t PAD_MASK_BASARA = 0x00000020u;
+
+        // Verified Capcom red-HP threshold (cPl::ck_Moribund @ 0x001FB9A8: HP <= 5000).
+        constexpr int32_t RED_HP_THRESHOLD = 5000;
+        constexpr int32_t AUTO_SP_LOW_HP_RATE = 10;   // Steady recovery at HP <= 45%
+        constexpr int32_t AUTO_SP_RED_HP_BONUS = 15;  // Added on top of vanilla +15 SP/f -> 30 SP/f total
 
         constexpr uint32_t MAGIC_PMK = 0x006B6D70u;  // "pmk\0"
         constexpr uint32_t MAGIC_PKMT = 0x744D6B70u; // "pkMt"
@@ -126,6 +150,8 @@ namespace basara::boss_mod
         constexpr uint32_t VOICE_CATEGORY_PROVOKE = 8u;
         constexpr uint32_t VOICE_FORCE_PRIORITY_FLAG = 0x08u;
         constexpr uint32_t BOSS_TAME_SE_OFFSET = 239u;
+        constexpr uint32_t CHARGE_AURA_HUM_BANK = 7u;
+        constexpr uint32_t CHARGE_AURA_HUM_SE = 189u;
         constexpr std::array<uint32_t, 5> SPU2_CHARGE_SHOUTS = {66u, 67u, 41u, 42u, 43u};
 
         constexpr uint32_t GUEST_RAM_LIMIT = 0x02000000u;
@@ -139,6 +165,7 @@ namespace basara::boss_mod
             bool is_custom_charging = false;
             bool charge_initialized = false;
             bool bypass_charge_once = false;
+            bool extreme_circle_taunt_req = false;
             uint8_t pending_action_rno1 = 0u;
             uint8_t pending_ryuha_slot = 0u;
             uint8_t bypass_action_rno1 = 0u;
@@ -159,14 +186,19 @@ namespace basara::boss_mod
         std::atomic<bool> g_boss_charge_enabled{true};
         std::atomic<bool> g_hyper_armor_enabled{true};
         std::atomic<bool> g_unlock_all_enabled{true};
+        std::atomic<int> g_boss_difficulty{DIFF_NORMAL};
         std::atomic<int> g_charge_duration_frames{30};
         std::atomic<int> g_voice_mode{VOICE_MODE_ADX_AND_SPU2};
+        std::atomic<uint32_t> g_activation_seq{1u};
 
         std::atomic<uint32_t> g_drive_grants_count{0u};
         std::atomic<uint32_t> g_boss_charges_count{0u};
         std::atomic<uint32_t> g_boss_mot_loaded_count{0u};
+        std::atomic<uint32_t> g_native_boss_se_count{0u};
         std::atomic<uint32_t> g_unlock_all_applied_count{0u};
         std::atomic<uint32_t> g_hooked_count{0u};
+
+        thread_local bool t_in_mod_basara_drive_grant = false;
 
         std::mutex g_state_mutex;
         std::unordered_map<uint32_t, Player_Mod_State> g_player_states;
@@ -180,14 +212,19 @@ namespace basara::boss_mod
         PS2Runtime::RecompiledFunction g_orig_r0_move = nullptr;
         PS2Runtime::RecompiledFunction g_orig_sub_move = nullptr;
         PS2Runtime::RecompiledFunction g_orig_r1_tame = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_pl_gauge_calc = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_basara_dama_lv_up = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_basara_dama_lv_up_sub = nullptr;
         PS2Runtime::RecompiledFunction g_orig_ck_super_armor = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_basara_dama_start_check = nullptr;
         PS2Runtime::RecompiledFunction g_orig_sp_add = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_pl_sp_combo_start = nullptr;
 
         // Pure static helpers (never replaced, only invoked by our hooks).
         PS2Runtime::RecompiledFunction g_fn_get_p_room = nullptr;
         PS2Runtime::RecompiledFunction g_fn_mem_alloc = nullptr;
         PS2Runtime::RecompiledFunction g_fn_mtn_offset_to_phys = nullptr;
-        PS2Runtime::RecompiledFunction g_fn_basara_dama_lv_up = nullptr;
+        PS2Runtime::RecompiledFunction g_fn_get_pl_id = nullptr;
         PS2Runtime::RecompiledFunction g_fn_del_atk_effect = nullptr;
         PS2Runtime::RecompiledFunction g_fn_pl_se_req_3d = nullptr;
         PS2Runtime::RecompiledFunction g_fn_snd_se_req_3d = nullptr;
@@ -290,6 +327,23 @@ namespace basara::boss_mod
             return is_unique_skill_rno(rno1) || rno1 == ACTION_SP_COMBO;
         }
 
+        inline int active_difficulty()
+        {
+            return std::clamp(g_boss_difficulty.load(std::memory_order_relaxed),
+                              static_cast<int>(DIFF_EASY),
+                              static_cast<int>(DIFF_EXTREME));
+        }
+
+        inline uint8_t get_drive_stock_cap_for_diff(int diff)
+        {
+            return (diff == DIFF_EASY) ? 3u : 1u;
+        }
+
+        inline bool is_kill_drive_blocked(int diff)
+        {
+            return is_boss_mod_active() && (diff == DIFF_HARD || diff == DIFF_EXTREME);
+        }
+
         inline void set_reg_u32(R5900Context *ctx, int reg, uint32_t val)
         {
             SET_GPR_S32(ctx, reg, static_cast<int32_t>(val));
@@ -366,6 +420,92 @@ namespace basara::boss_mod
             const uint32_t trig_8b8 = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
             if ((trig_8b8 & PAD_MASK_SKILL) != 0u)
                 write_u32(rdram, pl_addr + OFF_PAD_TRIG, trig_8b8 & ~PAD_MASK_SKILL);
+        }
+
+        void suppress_basara_art_inputs(uint8_t *rdram, uint32_t pl_addr)
+        {
+            const uint32_t b8a4 = read_u32(rdram, pl_addr + OFF_PAD_BUF_8A4);
+            if ((b8a4 & PAD_BUF_BASARA_BIT) != 0u)
+                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, b8a4 & ~PAD_BUF_BASARA_BIT);
+
+            const uint32_t b8a8 = read_u32(rdram, pl_addr + OFF_PAD_BUF_8A8);
+            if ((b8a8 & PAD_BUF_BASARA_BIT) != 0u)
+                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, b8a8 & ~PAD_BUF_BASARA_BIT);
+
+            const uint32_t b8ac = read_u32(rdram, pl_addr + OFF_PAD_BUF_8AC);
+            if ((b8ac & PAD_BUF_BASARA_BIT) != 0u)
+                write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, b8ac & ~PAD_BUF_BASARA_BIT);
+
+            const uint32_t trig = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
+            if ((trig & PAD_MASK_BASARA) != 0u)
+                write_u32(rdram, pl_addr + OFF_PAD_TRIG, trig & ~PAD_MASK_BASARA);
+        }
+
+        void enforce_drive_stock_cap(uint8_t *rdram, uint32_t pl_addr)
+        {
+            const uint8_t target_cap = is_boss_mod_active()
+                                           ? get_drive_stock_cap_for_diff(active_difficulty())
+                                           : 3u;
+            if (read_u8(rdram, pl_addr + OFF_DRIVE_MAX) != target_cap)
+                write_u8(rdram, pl_addr + OFF_DRIVE_MAX, target_cap);
+
+            const uint8_t cur_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
+            if (cur_drive > target_cap)
+                write_u8(rdram, pl_addr + OFF_DRIVE_CUR, target_cap);
+        }
+
+        void grant_drive_from_full_basara(uint8_t *rdram,
+                                          R5900Context *ctx,
+                                          PS2Runtime *runtime,
+                                          uint32_t pl_addr)
+        {
+            enforce_drive_stock_cap(rdram, pl_addr);
+
+            const uint8_t cur_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
+            const uint8_t max_drive = read_u8(rdram, pl_addr + OFF_DRIVE_MAX);
+            if (cur_drive >= max_drive)
+                return;
+
+            if (g_orig_basara_dama_lv_up)
+            {
+                t_in_mod_basara_drive_grant = true;
+                call_guest_helper_ret(rdram, ctx, runtime,
+                                      g_orig_basara_dama_lv_up, ADDR_BASARA_DAMA_LV_UP,
+                                      pl_addr, 1u);
+                t_in_mod_basara_drive_grant = false;
+            }
+            else
+            {
+                write_u8(rdram, pl_addr + OFF_DRIVE_CUR, static_cast<uint8_t>(cur_drive + 1u));
+            }
+            enforce_drive_stock_cap(rdram, pl_addr);
+            g_drive_grants_count.fetch_add(1u, std::memory_order_relaxed);
+        }
+
+        void add_basara_sp_with_drive_check(uint8_t *rdram,
+                                            R5900Context *ctx,
+                                            PS2Runtime *runtime,
+                                            uint32_t pl_addr,
+                                            int32_t add_sp)
+        {
+            if (add_sp <= 0 || !g_orig_sp_add)
+                return;
+
+            const int32_t before_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
+            const int32_t max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
+            if (max_basara <= 0 || before_basara >= max_basara)
+                return;
+
+            call_guest_helper_ret(rdram, ctx, runtime,
+                                  g_orig_sp_add, ADDR_SP_ADD,
+                                  pl_addr, static_cast<uint32_t>(add_sp));
+
+            const int32_t after_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
+            if (g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
+                before_basara < max_basara && after_basara >= max_basara)
+            {
+                grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+            }
         }
 
         std::string to_upper_ascii(std::string s)
@@ -653,7 +793,10 @@ namespace basara::boss_mod
             return true;
         }
 
-        // Triggers authentic charge audio: native stage boss SE (when resident) + forced ADX cry and/or instant SPU2 shout.
+        // Triggers authentic charge audio:
+        // 1) Native stage boss SE (small integer CSE bank handle *(room + 0xC4C), se_id = pl_id + 239)
+        // 2) Forced-priority ADX battle cry (using cPl::get_PlId for exact parity with r1_Provoke)
+        // 3) Instant SPU2 player shout from always-loaded player bank 0
         void trigger_boss_charge_audio(uint8_t *rdram,
                                        R5900Context *ctx,
                                        PS2Runtime *runtime,
@@ -661,9 +804,11 @@ namespace basara::boss_mod
                                        uint8_t pending_rno1,
                                        uint32_t shout_index)
         {
-            const uint32_t pl_id = read_u16(rdram, pl_addr + OFF_PL_ID);
+            const uint32_t raw_pl_id = read_u16(rdram, pl_addr + OFF_PL_ID);
+            const uint32_t se_id = raw_pl_id + BOSS_TAME_SE_OFFSET;
 
-            // 1. Native stage boss charge SE (harmless no-op if this character's boss wave is not resident on this stage).
+            // 1. Native stage boss charge SE (EXACT match to cPl::r1_Tame @ 0x001E3154..0x001E3188).
+            // *(room + 0xC4C) is a small integer CSE bank index (0..63) into g_cse_banks[] @ 0x00562940.
             if (g_fn_get_p_room && g_fn_snd_se_req_3d)
             {
                 const uint32_t room_ptr = call_guest_helper_ret(rdram, ctx, runtime,
@@ -672,15 +817,32 @@ namespace basara::boss_mod
                 if (is_valid_guest_ptr(room_ptr, OFF_ROOM_BOSS_SE_BANK + 4u))
                 {
                     const uint32_t boss_se_bank = read_u32(rdram, room_ptr + OFF_ROOM_BOSS_SE_BANK);
-                    if (is_valid_guest_ptr(boss_se_bank, 0x20u))
+                    if (boss_se_bank < MAX_CSE_BANK_SLOTS)
                     {
-                        call_guest_helper_ret(rdram, ctx, runtime,
-                                              g_fn_snd_se_req_3d, ADDR_SND_SE_REQ_3D,
-                                              ADDR_GLOBAL_C_SND_SE, boss_se_bank,
-                                              pl_id + BOSS_TAME_SE_OFFSET, pl_addr,
-                                              0u, 0u, 0u, 0u);
+                        const uint32_t bank_desc = read_u32(rdram, ADDR_GLOBAL_CSE_BANKS + boss_se_bank * 4u);
+                        if (is_valid_guest_ptr(bank_desc, 16u))
+                        {
+                            const uint32_t cue_count = read_u32(rdram, bank_desc + 0x0Cu);
+                            if (se_id < cue_count)
+                            {
+                                call_guest_helper_ret(rdram, ctx, runtime,
+                                                      g_fn_snd_se_req_3d, ADDR_SND_SE_REQ_3D,
+                                                      ADDR_GLOBAL_C_SND_SE, boss_se_bank,
+                                                      se_id, pl_addr,
+                                                      0u, 0u, 0u, 0u);
+                                g_native_boss_se_count.fetch_add(1u, std::memory_order_relaxed);
+                            }
+                        }
                     }
                 }
+            }
+
+            // Ensure the charge aura energy SFX (bank 7, se 189) always plays cleanly on charge start.
+            if (g_fn_pl_se_req_3d)
+            {
+                call_guest_helper_ret(rdram, ctx, runtime,
+                                      g_fn_pl_se_req_3d, ADDR_PL_SE_REQ_3D,
+                                      pl_addr, CHARGE_AURA_HUM_BANK, CHARGE_AURA_HUM_SE, pl_addr);
             }
 
             const int vmode = g_voice_mode.load(std::memory_order_relaxed);
@@ -688,22 +850,26 @@ namespace basara::boss_mod
             // 2. Character ADX battle cry (a3=0 bypasses busy-channel abort; t0=0x08 forces priority override).
             if ((vmode == VOICE_MODE_ADX_CRY || vmode == VOICE_MODE_ADX_AND_SPU2) && g_fn_play_voice)
             {
+                const uint32_t voice_pl_id = g_fn_get_pl_id
+                                                 ? call_guest_helper_ret(rdram, ctx, runtime,
+                                                                         g_fn_get_pl_id, ADDR_GET_PL_ID, pl_addr)
+                                                 : raw_pl_id;
                 const uint32_t category = (pending_rno1 == ACTION_SP_COMBO || (shout_index & 1u) == 0u)
                                               ? VOICE_CATEGORY_DRIVE
                                               : VOICE_CATEGORY_PROVOKE;
                 call_guest_helper_ret(rdram, ctx, runtime,
                                       g_fn_play_voice, ADDR_PLAY_VOICE,
-                                      ADDR_GLOBAL_C_VOICE, pl_id, category,
+                                      ADDR_GLOBAL_C_VOICE, voice_pl_id, category,
                                       0u, VOICE_FORCE_PRIORITY_FLAG, 100u);
             }
 
             // 3. Instant zero-latency SPU2 player shout from permanently loaded player SE bank 0.
             if ((vmode == VOICE_MODE_ADX_AND_SPU2 || vmode == VOICE_MODE_SPU2_ONLY) && g_fn_pl_se_req_3d)
             {
-                const uint32_t se_id = SPU2_CHARGE_SHOUTS[shout_index % SPU2_CHARGE_SHOUTS.size()];
+                const uint32_t shout_se = SPU2_CHARGE_SHOUTS[shout_index % SPU2_CHARGE_SHOUTS.size()];
                 call_guest_helper_ret(rdram, ctx, runtime,
                                       g_fn_pl_se_req_3d, ADDR_PL_SE_REQ_3D,
-                                      pl_addr, 0u, se_id, pl_addr);
+                                      pl_addr, 0u, shout_se, pl_addr);
             }
         }
 
@@ -744,46 +910,34 @@ namespace basara::boss_mod
             {
                 const uint32_t base = SAVE_PLAYER_BASE + idx * SAVE_PLAYER_STRIDE;
 
-                // Max EXP & Level 100 (level index 0..99).
                 if (read_u32(rdram, base + 0x00u) < MAX_CHAR_EXP)
                     write_u32(rdram, base + 0x00u, MAX_CHAR_EXP);
                 if (read_u8(rdram, base + 0x0Cu) < 99u)
                     write_u8(rdram, base + 0x0Cu, 99u);
-
-                // Max normal attack tier (1..3) and all 5 item equip slots (3..5).
                 if (read_u8(rdram, base + 0x1Du) < 3u)
                     write_u8(rdram, base + 0x1Du, 3u);
                 if (read_u8(rdram, base + 0x38u) < 5u)
                     write_u8(rdram, base + 0x38u, 5u);
 
-                // All 8 Unique Skills / Techs maxed to Lv 3 (clean, without NEW badge spam).
                 for (uint32_t t = 0u; t < 8u; ++t)
                 {
                     if ((read_u8(rdram, base + 0x20u + t) & 0x7Fu) < 3u)
                         write_u8(rdram, base + 0x20u + t, 3u);
                 }
-
-                // All 8 Weapons maxed to Lv 100.
                 for (uint32_t w = 0u; w < 8u; ++w)
                 {
                     if ((read_u8(rdram, base + 0x28u + w) & 0x7Fu) < 100u)
                         write_u8(rdram, base + 0x28u + w, 100u);
                 }
-
-                // All 3 Armors (indices 1..3 -> +0x31..+0x33) maxed to Lv 100.
                 for (uint32_t a = 1u; a <= 3u; ++a)
                 {
                     if ((read_u8(rdram, base + 0x30u + a) & 0x7Fu) < 100u)
                         write_u8(rdram, base + 0x30u + a, 100u);
                 }
-
-                // Alternate Costumes 1 & 2 unlocked.
                 if (read_u8(rdram, base + 0x3Cu) == 0u)
                     write_u8(rdram, base + 0x3Cu, 1u);
                 if (read_u8(rdram, base + 0x3Du) == 0u)
                     write_u8(rdram, base + 0x3Du, 1u);
-
-                // Story, Conquest, and Gaiden clear counts (>= 1).
                 if (read_u8(rdram, base + 0x48u) == 0u)
                     write_u8(rdram, base + 0x48u, 1u);
                 if (read_u8(rdram, base + 0x49u) == 0u)
@@ -796,35 +950,33 @@ namespace basara::boss_mod
             if (read_u32(rdram, SAVE_GAME_BASE + 0x18u) < MAX_MONEY)
                 write_u32(rdram, SAVE_GAME_BASE + 0x18u, MAX_MONEY);
 
-            // All 39 shop & feature unlock flags (0..38).
             write_u32(rdram, SAVE_GAME_BASE + 0x28u, 0xFFFFFFFFu);
             write_u32(rdram, SAVE_GAME_BASE + 0x2Cu, read_u32(rdram, SAVE_GAME_BASE + 0x2Cu) | 0x0000007Fu);
 
-            // All 183 items maxed to Lv 100.
             for (uint32_t item = 0u; item < 183u; ++item)
             {
                 if ((read_u8(rdram, SAVE_GAME_BASE + 0x38u + item) & 0x7Fu) < 100u)
                     write_u8(rdram, SAVE_GAME_BASE + 0x38u + item, 100u);
             }
 
-            write_u8(rdram, SAVE_GAME_BASE + 0x135u, 1u);    // Extreme / Very Hard difficulty
-            write_u8(rdram, SAVE_GAME_BASE + 0x142u, 1u);    // Grand Tournament (Butoukai)
-            write_u8(rdram, SAVE_GAME_BASE + 0x144u, 0xFFu); // All 8 VS mission panels
-            write_u8(rdram, SAVE_GAME_BASE + 0x145u, 1u);    // Secret mode/character unlock flag
+            write_u8(rdram, SAVE_GAME_BASE + 0x135u, 1u);
+            write_u8(rdram, SAVE_GAME_BASE + 0x142u, 1u);
+            write_u8(rdram, SAVE_GAME_BASE + 0x144u, 0xFFu);
+            write_u8(rdram, SAVE_GAME_BASE + 0x145u, 1u);
             write_u32(rdram, SAVE_GAME_BASE + 0x148u,
-                      read_u32(rdram, SAVE_GAME_BASE + 0x148u) | 0x3FFFFFFFu); // Free Battle stages 49..78
+                      read_u32(rdram, SAVE_GAME_BASE + 0x148u) | 0x3FFFFFFFu);
 
             // 3. Gallery Save Data (GALLERY_G_SAVE_DATA @ 0x0051A648).
-            write_u32(rdram, SAVE_GALLERY_BASE + 0x00u, 0xFFFFFFFFu); // Characters
-            write_u32(rdram, SAVE_GALLERY_BASE + 0x98u, 0xFFFFFFFFu); // Titles 0..31
-            write_u32(rdram, SAVE_GALLERY_BASE + 0x9Cu, 0xFFFFFFFFu); // Titles 32..63
+            write_u32(rdram, SAVE_GALLERY_BASE + 0x00u, 0xFFFFFFFFu);
+            write_u32(rdram, SAVE_GALLERY_BASE + 0x98u, 0xFFFFFFFFu);
+            write_u32(rdram, SAVE_GALLERY_BASE + 0x9Cu, 0xFFFFFFFFu);
             write_u32(rdram, SAVE_GALLERY_BASE + 0xA0u,
-                      read_u32(rdram, SAVE_GALLERY_BASE + 0xA0u) | 0x001FFFFFu); // Titles 64..84
-            write_u32(rdram, SAVE_GALLERY_BASE + 0xD0u, 0xFFFFFFFFu);            // Music 0..31
+                      read_u32(rdram, SAVE_GALLERY_BASE + 0xA0u) | 0x001FFFFFu);
+            write_u32(rdram, SAVE_GALLERY_BASE + 0xD0u, 0xFFFFFFFFu);
             write_u32(rdram, SAVE_GALLERY_BASE + 0xD4u,
-                      read_u32(rdram, SAVE_GALLERY_BASE + 0xD4u) | 0x0003FFFFu); // Music 32..49
+                      read_u32(rdram, SAVE_GALLERY_BASE + 0xD4u) | 0x0003FFFFu);
             write_u32(rdram, SAVE_GALLERY_BASE + 0xD8u,
-                      read_u32(rdram, SAVE_GALLERY_BASE + 0xD8u) | 0x003FFFFFu); // Movies
+                      read_u32(rdram, SAVE_GALLERY_BASE + 0xD8u) | 0x003FFFFFu);
 
             // 4. All 79 Stages marked cleared (STAGE_G_SAVE_DATA[0..78] + 0x30).
             for (uint32_t stg = 0u; stg < SAVE_STAGE_COUNT; ++stg)
@@ -878,7 +1030,155 @@ namespace basara::boss_mod
                 apply_unlock_all_internal(rdram);
         }
 
-        // Hook 4: cPl::spAdd(int) @ 0x001F9848
+        // Hook 4: cPl::BasaraDamaLvUp(u8) @ 0x001EB3A0
+        // Gates kill-based Drive stock gains on Hard/Extreme and enforces per-difficulty max Drive stock cap.
+        void hook_basara_dama_lv_up_0x1eb3a0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+            if (is_human_player(rdram, pl_addr))
+            {
+                const int diff = active_difficulty();
+                if (!t_in_mod_basara_drive_grant && is_kill_drive_blocked(diff))
+                {
+                    ctx->pc = GPR_U32(ctx, 31);
+                    return;
+                }
+                enforce_drive_stock_cap(rdram, pl_addr);
+            }
+
+            if (g_orig_basara_dama_lv_up)
+                g_orig_basara_dama_lv_up(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 5: cPl::BasaraDamaLvUpSub(u8, bool) @ 0x001EB3F8
+        void hook_basara_dama_lv_up_sub_0x1eb3f8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+            if (is_human_player(rdram, pl_addr))
+            {
+                const int diff = active_difficulty();
+                if (!t_in_mod_basara_drive_grant && is_kill_drive_blocked(diff))
+                {
+                    ctx->pc = GPR_U32(ctx, 31);
+                    return;
+                }
+                enforce_drive_stock_cap(rdram, pl_addr);
+            }
+
+            if (g_orig_basara_dama_lv_up_sub)
+                g_orig_basara_dama_lv_up_sub(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 6: cPl::BasaraDamaStartCheck() @ 0x001F8D48
+        // In Hard and Extreme, activating Battle Drive depletes Basara Gauge (mirroring NPC bosses).
+        void hook_basara_dama_start_check_0x1f8d48(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_basara_dama_start_check)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+            const bool human = is_human_player(rdram, pl_addr);
+            const uint8_t before_rno1 = human ? read_u8(rdram, pl_addr + OFF_RNO1) : 0u;
+
+            if (human)
+                enforce_drive_stock_cap(rdram, pl_addr);
+
+            g_orig_basara_dama_start_check(rdram, ctx, runtime);
+
+            if (!human || ctx->pc != orig_ra || !is_boss_mod_active())
+                return;
+
+            const uint8_t after_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
+            if (before_rno1 != ACTION_BASARA_DAMA && after_rno1 == ACTION_BASARA_DAMA)
+            {
+                const int diff = active_difficulty();
+                if (diff == DIFF_HARD || diff == DIFF_EXTREME)
+                {
+                    write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
+                    write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
+                }
+            }
+        }
+
+        // Hook 7: cPl::plSpComboStartProc() @ 0x001FC408
+        // In Hard, executing a Basara Art depletes stored (and active) Battle Drive.
+        void hook_pl_sp_combo_start_0x1fc408(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+            if (is_human_player(rdram, pl_addr) && is_boss_mod_active() && active_difficulty() == DIFF_HARD)
+            {
+                write_u8(rdram, pl_addr + OFF_DRIVE_CUR, 0u);
+                if ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u)
+                    write_u16(rdram, pl_addr + OFF_DRIVE_TIMER, 0u);
+            }
+
+            if (g_orig_pl_sp_combo_start)
+                g_orig_pl_sp_combo_start(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 8: cPl::plGaugeCalc() @ 0x001E8CE0
+        // In Hard and Extreme, starts steady Basara auto-recovery at HP <= 45% and doubles red-HP recovery speed.
+        void hook_pl_gauge_calc_0x1e8ce0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_pl_gauge_calc)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+
+            g_orig_pl_gauge_calc(rdram, ctx, runtime);
+
+            if (ctx->pc != orig_ra || !is_boss_mod_active() || !is_human_player(rdram, pl_addr))
+                return;
+
+            const int diff = active_difficulty();
+            if (diff != DIFF_HARD && diff != DIFF_EXTREME)
+                return;
+
+            if (is_player_dead(rdram, pl_addr))
+                return;
+
+            const uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
+            if (cur_rno1 == ACTION_EVENT || cur_rno1 == ACTION_SP_COMBO || cur_rno1 == ACTION_BASARA_DAMA)
+                return;
+
+            const uint32_t flags_7a0 = read_u32(rdram, pl_addr + OFF_STATUS_7A0);
+            const uint32_t flags_7a8 = read_u32(rdram, pl_addr + OFF_STATUS_7A8);
+            if ((flags_7a0 & FLAG_SP_LOCK_7A0) != 0u ||
+                (flags_7a8 & (FLAG_SP_LOCK_7A8 | FLAG_DRIVE_ACTIVE_7A8)) != 0u)
+            {
+                return;
+            }
+
+            const int32_t cur_hp = read_s32(rdram, pl_addr + OFF_HP);
+            const int32_t max_hp = read_s32(rdram, pl_addr + OFF_HP_MAX);
+            if (cur_hp <= 0 || max_hp <= 0)
+                return;
+
+            if (cur_hp <= RED_HP_THRESHOLD)
+            {
+                add_basara_sp_with_drive_check(rdram, ctx, runtime, pl_addr, AUTO_SP_RED_HP_BONUS);
+            }
+            else if (static_cast<int64_t>(cur_hp) * 100 <= static_cast<int64_t>(max_hp) * 45)
+            {
+                add_basara_sp_with_drive_check(rdram, ctx, runtime, pl_addr, AUTO_SP_LOW_HP_RATE);
+            }
+        }
+
+        // Hook 9: cPl::spAdd(int) @ 0x001F9848
         // Grants +1 Battle Drive stock on the rising edge when Basara Gauge becomes full, keeping Basara Gauge full.
         void hook_sp_add_0x1f9848(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -909,29 +1209,12 @@ namespace basara::boss_mod
 
             const int32_t after_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
             if (before_basara < max_basara && after_basara >= max_basara)
-            {
-                const uint8_t cur_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
-                const uint8_t max_drive = read_u8(rdram, pl_addr + OFF_DRIVE_MAX);
-                if (cur_drive < max_drive)
-                {
-                    if (g_fn_basara_dama_lv_up)
-                    {
-                        call_guest_helper_ret(rdram, ctx, runtime,
-                                              g_fn_basara_dama_lv_up, ADDR_BASARA_DAMA_LV_UP,
-                                              pl_addr, 1u);
-                    }
-                    else
-                    {
-                        write_u8(rdram, pl_addr + OFF_DRIVE_CUR, static_cast<uint8_t>(cur_drive + 1u));
-                    }
-                    g_drive_grants_count.fetch_add(1u, std::memory_order_relaxed);
-                }
-            }
+                grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
         }
 
-        // Hook 5: cPl::sub_move() @ 0x001DBCD8
-        // Blocks Triangle (Skill) input buffering while the Boss Charge-Up aura is active so pressing
-        // Triangle cannot extend or restart the charge duration.
+        // Hook 10: cPl::sub_move() @ 0x001DBCD8
+        // Blocks Triangle buffering during active Boss Charge-Up, and in Extreme blocks Circle (Basara Art)
+        // while routing Circle presses to the taunt animation (r1_Provoke).
         void hook_sub_move_0x1dbcd8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_sub_move)
@@ -948,21 +1231,30 @@ namespace basara::boss_mod
             if (ctx->pc != orig_ra || !is_human_player(rdram, pl_addr))
                 return;
 
+            const bool extreme_active = is_boss_mod_active() && (active_difficulty() == DIFF_EXTREME);
+            const bool circle_pressed = extreme_active &&
+                                        !is_player_dead(rdram, pl_addr) &&
+                                        ((read_u32(rdram, pl_addr + OFF_PAD_TRIG) & PAD_MASK_BASARA) != 0u);
+
             bool is_charging = false;
             {
                 std::lock_guard<std::mutex> lock(g_state_mutex);
-                auto it = g_player_states.find(pl_addr & PS2_RAM_MASK);
-                if (it != g_player_states.end())
-                    is_charging = it->second.is_custom_charging;
+                Player_Mod_State &st = get_player_state_locked(pl_addr);
+                is_charging = st.is_custom_charging;
+                if (circle_pressed)
+                    st.extreme_circle_taunt_req = true;
             }
 
             if (is_charging)
                 suppress_skill_input_during_charge(rdram, pl_addr);
+
+            if (extreme_active)
+                suppress_basara_art_inputs(rdram, pl_addr);
         }
 
-        // Hook 6: cPl::r0_move() @ 0x001DB760
-        // Intercepts Unique Skills (21..30) and Basara Art (31) into Boss Charge-Up (rno1=14)
-        // and protects active charge countdown from Triangle extension.
+        // Hook 11: cPl::r0_move() @ 0x001DB760
+        // Drives Boss Charge-Up interception, active-charge Triangle lock, Drive cap enforcement,
+        // and Extreme's strict Basara Art lockout + Circle taunt animation.
         void hook_r0_move_0x1db760(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_r0_move)
@@ -978,8 +1270,12 @@ namespace basara::boss_mod
                 return;
             }
 
+            enforce_drive_stock_cap(rdram, pl_addr);
+
             uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
             uint8_t cur_rno2 = read_u8(rdram, pl_addr + OFF_RNO2);
+            const int diff = active_difficulty();
+            const bool extreme_active = is_boss_mod_active() && (diff == DIFF_EXTREME);
 
             {
                 std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -993,10 +1289,49 @@ namespace basara::boss_mod
                 {
                     clear_custom_charge_locked(st);
                     st.bypass_charge_once = false;
+                    st.extreme_circle_taunt_req = false;
                     st.prev_rno1 = cur_rno1;
                 }
                 else
                 {
+                    // Extreme (True Boss NPC): strictly prohibit Basara Art and route Circle presses into taunt animation.
+                    if (extreme_active)
+                    {
+                        suppress_basara_art_inputs(rdram, pl_addr);
+
+                        if (cur_rno1 == ACTION_SP_COMBO)
+                        {
+                            clear_custom_charge_locked(st);
+                            write_u8(rdram, pl_addr + OFF_RNO1, ACTION_WAIT);
+                            write_u8(rdram, pl_addr + OFF_RNO2, 0u);
+                            cur_rno1 = ACTION_WAIT;
+                            cur_rno2 = 0u;
+                        }
+
+                        if (st.extreme_circle_taunt_req)
+                        {
+                            st.extreme_circle_taunt_req = false;
+                            if (!st.is_custom_charging &&
+                                !is_airborne(rdram, pl_addr) &&
+                                cur_rno1 != ACTION_PROVOKE &&
+                                cur_rno1 != ACTION_BASARA_DAMA)
+                            {
+                                call_guest_helper_ret(rdram, ctx, runtime, g_fn_del_atk_effect, ADDR_DEL_ATK_EFFECT, pl_addr);
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
+                                write_u8(rdram, pl_addr + OFF_RNO1, ACTION_PROVOKE);
+                                write_u8(rdram, pl_addr + OFF_RNO2, 0u);
+                                cur_rno1 = ACTION_PROVOKE;
+                                cur_rno2 = 0u;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        st.extreme_circle_taunt_req = false;
+                    }
+
                     // Protect active Boss Charge-Up from Triangle re-triggering or timer reset.
                     if (st.is_custom_charging)
                     {
@@ -1023,23 +1358,27 @@ namespace basara::boss_mod
                             const uint8_t queued = st.pending_action_rno1;
                             const uint8_t queued_slot = st.pending_ryuha_slot;
                             clear_custom_charge_locked(st);
-                            st.bypass_charge_once = true;
-                            st.bypass_action_rno1 = queued;
 
-                            write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
-                            write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
-                            write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
-                            suppress_skill_input_during_charge(rdram, pl_addr);
-
-                            if (is_unique_skill_rno(queued))
+                            if (!(extreme_active && queued == ACTION_SP_COMBO))
                             {
-                                write_u8(rdram, pl_addr + OFF_RYUHA_SLOT, queued_slot);
-                                write_u8(rdram, pl_addr + OFF_RYUHA_LAST_SLOT, queued_slot);
+                                st.bypass_charge_once = true;
+                                st.bypass_action_rno1 = queued;
+
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
+                                write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
+                                suppress_skill_input_during_charge(rdram, pl_addr);
+
+                                if (is_unique_skill_rno(queued))
+                                {
+                                    write_u8(rdram, pl_addr + OFF_RYUHA_SLOT, queued_slot);
+                                    write_u8(rdram, pl_addr + OFF_RYUHA_LAST_SLOT, queued_slot);
+                                }
+                                write_u8(rdram, pl_addr + OFF_RNO1, queued);
+                                write_u8(rdram, pl_addr + OFF_RNO2, 0u);
+                                cur_rno1 = queued;
+                                cur_rno2 = 0u;
                             }
-                            write_u8(rdram, pl_addr + OFF_RNO1, queued);
-                            write_u8(rdram, pl_addr + OFF_RNO2, 0u);
-                            cur_rno1 = queued;
-                            cur_rno2 = 0u;
                         }
                         else
                         {
@@ -1047,11 +1386,12 @@ namespace basara::boss_mod
                         }
                     }
 
-                    // Boss Charge-Up interception for Unique Skills (21..30) and Basara Art (31).
+                    // Boss Charge-Up interception for Unique Skills (21..30) and Basara Art (31, except Extreme).
                     // Never triggers while already charging, never triggers for Guard (rno1 == 2).
                     if (!st.is_custom_charging &&
                         g_boss_charge_enabled.load(std::memory_order_relaxed) &&
                         is_boss_charge_target_rno(cur_rno1) &&
+                        !(extreme_active && cur_rno1 == ACTION_SP_COMBO) &&
                         cur_rno2 == 0u &&
                         cur_rno1 != st.prev_rno1)
                     {
@@ -1077,6 +1417,15 @@ namespace basara::boss_mod
                         }
                     }
 
+                    // Hard difficulty fallback: entering Basara Art directly also depletes Drive stock.
+                    if (is_boss_mod_active() && diff == DIFF_HARD &&
+                        cur_rno1 == ACTION_SP_COMBO && cur_rno2 == 0u && cur_rno1 != st.prev_rno1)
+                    {
+                        write_u8(rdram, pl_addr + OFF_DRIVE_CUR, 0u);
+                        if ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u)
+                            write_u16(rdram, pl_addr + OFF_DRIVE_TIMER, 0u);
+                    }
+
                     st.prev_rno1 = cur_rno1;
                 }
             }
@@ -1085,9 +1434,9 @@ namespace basara::boss_mod
             g_orig_r0_move(rdram, ctx, runtime);
         }
 
-        // Hook 7: cPl::r1_Tame() @ 0x001E3048
-        // Force-loads NPC boss charge animation (motNo=97), plays charge voice/shout, maintains hyper-armor,
-        // prevents timer extension, and transitions smoothly to the queued skill/Basara Art.
+        // Hook 12: cPl::r1_Tame() @ 0x001E3048
+        // Force-loads NPC boss charge animation (motNo=97), plays native stage boss SE + voice/shout,
+        // maintains hyper-armor, prevents timer extension, and transitions smoothly to the queued skill/Basara Art.
         void hook_r1_tame_0x1e3048(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_r1_tame)
@@ -1187,29 +1536,37 @@ namespace basara::boss_mod
             const uint8_t after_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
             if (after_rno1 == ACTION_WAIT && pending_rno1 != 0u)
             {
+                const bool extreme_block = is_boss_mod_active() &&
+                                           (active_difficulty() == DIFF_EXTREME) &&
+                                           (pending_rno1 == ACTION_SP_COMBO);
+
                 std::lock_guard<std::mutex> lock(g_state_mutex);
                 Player_Mod_State &st = get_player_state_locked(pl_addr);
                 clear_custom_charge_locked(st);
-                st.bypass_charge_once = true;
-                st.bypass_action_rno1 = pending_rno1;
-                st.prev_rno1 = ACTION_TAME;
 
-                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
-                write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
-                write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
-                suppress_skill_input_during_charge(rdram, pl_addr);
-
-                if (is_unique_skill_rno(pending_rno1))
+                if (!extreme_block)
                 {
-                    write_u8(rdram, pl_addr + OFF_RYUHA_SLOT, pending_slot);
-                    write_u8(rdram, pl_addr + OFF_RYUHA_LAST_SLOT, pending_slot);
+                    st.bypass_charge_once = true;
+                    st.bypass_action_rno1 = pending_rno1;
+                    st.prev_rno1 = ACTION_TAME;
+
+                    write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
+                    write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
+                    write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
+                    suppress_skill_input_during_charge(rdram, pl_addr);
+
+                    if (is_unique_skill_rno(pending_rno1))
+                    {
+                        write_u8(rdram, pl_addr + OFF_RYUHA_SLOT, pending_slot);
+                        write_u8(rdram, pl_addr + OFF_RYUHA_LAST_SLOT, pending_slot);
+                    }
+                    write_u8(rdram, pl_addr + OFF_RNO1, pending_rno1);
+                    write_u8(rdram, pl_addr + OFF_RNO2, 0u);
                 }
-                write_u8(rdram, pl_addr + OFF_RNO1, pending_rno1);
-                write_u8(rdram, pl_addr + OFF_RNO2, 0u);
             }
         }
 
-        // Hook 8: cPl::ckSuperArmor() @ 0x001F7FF8
+        // Hook 13: cPl::ckSuperArmor() @ 0x001F7FF8
         // Uses Capcom's native super-armor bit (cPl + 0x7A0 bit 0x40000) during custom Boss Charge-Up.
         void hook_ck_super_armor_0x1f7ff8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -1293,6 +1650,8 @@ namespace basara::boss_mod
                     cfg.hyper_armor_enabled = (iv != 0);
                 else if (key == "unlock_all_enabled")
                     cfg.unlock_all_enabled = (iv != 0);
+                else if (key == "boss_difficulty")
+                    cfg.boss_difficulty = std::clamp(iv, static_cast<int>(DIFF_EASY), static_cast<int>(DIFF_EXTREME));
                 else if (key == "charge_duration_frames")
                     cfg.charge_duration_frames = std::clamp(iv, 6, 120);
                 else if (key == "voice_mode")
@@ -1312,11 +1671,13 @@ namespace basara::boss_mod
         if (!out.is_open())
             return;
 
-        out << "# Sengoku Basara 2: Heroes - Boss Mode Mod\n";
+        out << "# Sengoku Basara 2: Heroes - Boss Mode Mod (by Schryzon)\n";
+        out << "# boss_difficulty: 0=Easy, 1=Normal, 2=Hard, 3=Extreme (True Boss NPC)\n";
         out << "basara_full_grants_drive=" << (cfg.basara_full_grants_drive ? 1 : 0) << "\n";
         out << "boss_charge_enabled=" << (cfg.boss_charge_enabled ? 1 : 0) << "\n";
         out << "hyper_armor_enabled=" << (cfg.hyper_armor_enabled ? 1 : 0) << "\n";
         out << "unlock_all_enabled=" << (cfg.unlock_all_enabled ? 1 : 0) << "\n";
+        out << "boss_difficulty=" << cfg.boss_difficulty << "\n";
         out << "charge_duration_frames=" << cfg.charge_duration_frames << "\n";
         out << "voice_mode=" << cfg.voice_mode << "\n";
     }
@@ -1334,6 +1695,7 @@ namespace basara::boss_mod
         cfg.boss_charge_enabled = g_boss_charge_enabled.load(std::memory_order_relaxed);
         cfg.hyper_armor_enabled = g_hyper_armor_enabled.load(std::memory_order_relaxed);
         cfg.unlock_all_enabled = g_unlock_all_enabled.load(std::memory_order_relaxed);
+        cfg.boss_difficulty = g_boss_difficulty.load(std::memory_order_relaxed);
         cfg.charge_duration_frames = g_charge_duration_frames.load(std::memory_order_relaxed);
         cfg.voice_mode = g_voice_mode.load(std::memory_order_relaxed);
         return cfg;
@@ -1341,12 +1703,51 @@ namespace basara::boss_mod
 
     void set_config(const Boss_Mod_Config &cfg)
     {
+        const bool was_active = is_boss_mod_active();
+        const int old_diff = g_boss_difficulty.load(std::memory_order_relaxed);
+        const int clamped_diff = std::clamp(cfg.boss_difficulty,
+                                            static_cast<int>(DIFF_EASY),
+                                            static_cast<int>(DIFF_EXTREME));
+
         g_basara_full_grants_drive.store(cfg.basara_full_grants_drive, std::memory_order_relaxed);
         g_boss_charge_enabled.store(cfg.boss_charge_enabled, std::memory_order_relaxed);
         g_hyper_armor_enabled.store(cfg.hyper_armor_enabled, std::memory_order_relaxed);
         g_unlock_all_enabled.store(cfg.unlock_all_enabled, std::memory_order_relaxed);
+        g_boss_difficulty.store(clamped_diff, std::memory_order_relaxed);
         g_charge_duration_frames.store(std::clamp(cfg.charge_duration_frames, 6, 120), std::memory_order_relaxed);
         g_voice_mode.store(std::clamp(cfg.voice_mode, 0, 2), std::memory_order_relaxed);
+
+        const bool now_active = is_boss_mod_active();
+        if (now_active && (!was_active || clamped_diff != old_diff))
+            g_activation_seq.fetch_add(1u, std::memory_order_relaxed);
+    }
+
+    bool is_boss_mod_active()
+    {
+        return g_boss_charge_enabled.load(std::memory_order_relaxed) ||
+               g_basara_full_grants_drive.load(std::memory_order_relaxed);
+    }
+
+    const char *get_difficulty_name(int diff)
+    {
+        switch (diff)
+        {
+        case DIFF_EASY:
+            return "Easy";
+        case DIFF_NORMAL:
+            return "Normal";
+        case DIFF_HARD:
+            return "Hard";
+        case DIFF_EXTREME:
+            return "Extreme";
+        default:
+            return "Normal";
+        }
+    }
+
+    uint32_t get_activation_seq()
+    {
+        return g_activation_seq.load(std::memory_order_relaxed);
     }
 
     Boss_Mod_Telemetry get_telemetry()
@@ -1355,6 +1756,7 @@ namespace basara::boss_mod
         t.drive_grants_count = g_drive_grants_count.load(std::memory_order_relaxed);
         t.boss_charges_count = g_boss_charges_count.load(std::memory_order_relaxed);
         t.boss_mot_loaded_count = g_boss_mot_loaded_count.load(std::memory_order_relaxed);
+        t.native_boss_se_count = g_native_boss_se_count.load(std::memory_order_relaxed);
         t.unlock_all_applied_count = g_unlock_all_applied_count.load(std::memory_order_relaxed);
         t.hooked_count = g_hooked_count.load(std::memory_order_relaxed);
         return t;
@@ -1380,7 +1782,7 @@ namespace basara::boss_mod
         g_fn_get_p_room = lookup_orig_fn(ADDR_GET_P_ROOM);
         g_fn_mem_alloc = lookup_orig_fn(ADDR_MEM_ALLOC);
         g_fn_mtn_offset_to_phys = lookup_orig_fn(ADDR_MTN_OFFSET_TO_PHYS);
-        g_fn_basara_dama_lv_up = lookup_orig_fn(ADDR_BASARA_DAMA_LV_UP);
+        g_fn_get_pl_id = lookup_orig_fn(ADDR_GET_PL_ID);
         g_fn_del_atk_effect = lookup_orig_fn(ADDR_DEL_ATK_EFFECT);
         g_fn_pl_se_req_3d = lookup_orig_fn(ADDR_PL_SE_REQ_3D);
         g_fn_snd_se_req_3d = lookup_orig_fn(ADDR_SND_SE_REQ_3D);
@@ -1399,18 +1801,24 @@ namespace basara::boss_mod
         bind_hook(ADDR_GAME_R1_TITLE, g_orig_game_r1_title, &hook_game_r1_title_0x1ae290);
         bind_hook(ADDR_GAME_R1_PLAYER_SELECT, g_orig_game_r1_player_select, &hook_game_r1_player_select_0x1ae398);
         bind_hook(ADDR_SET_SAVE_FROM_CARD, g_orig_set_save_from_card, &hook_set_save_from_card_0x1b2138);
-        bind_hook(ADDR_R0_MOVE, g_orig_r0_move, &hook_r0_move_0x1db760);
+        bind_hook(ADDR_BASARA_DAMA_LV_UP, g_orig_basara_dama_lv_up, &hook_basara_dama_lv_up_0x1eb3a0);
+        bind_hook(ADDR_BASARA_DAMA_LV_UP_SUB, g_orig_basara_dama_lv_up_sub, &hook_basara_dama_lv_up_sub_0x1eb3f8);
+        bind_hook(ADDR_BASARA_DAMA_START_CHECK, g_orig_basara_dama_start_check, &hook_basara_dama_start_check_0x1f8d48);
+        bind_hook(ADDR_PL_SP_COMBO_START, g_orig_pl_sp_combo_start, &hook_pl_sp_combo_start_0x1fc408);
+        bind_hook(ADDR_PL_GAUGE_CALC, g_orig_pl_gauge_calc, &hook_pl_gauge_calc_0x1e8ce0);
+        bind_hook(ADDR_SP_ADD, g_orig_sp_add, &hook_sp_add_0x1f9848);
         bind_hook(ADDR_SUB_MOVE, g_orig_sub_move, &hook_sub_move_0x1dbcd8);
+        bind_hook(ADDR_R0_MOVE, g_orig_r0_move, &hook_r0_move_0x1db760);
         bind_hook(ADDR_R1_TAME, g_orig_r1_tame, &hook_r1_tame_0x1e3048);
         bind_hook(ADDR_CK_SUPER_ARMOR, g_orig_ck_super_armor, &hook_ck_super_armor_0x1f7ff8);
-        bind_hook(ADDR_SP_ADD, g_orig_sp_add, &hook_sp_add_0x1f9848);
 
         g_hooked_count.store(static_cast<uint32_t>(hooked), std::memory_order_relaxed);
-        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/8 hooks"
-                  << " (helpers: alloc=" << (g_fn_mem_alloc ? "ok" : "miss")
+        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/13 hooks"
+                  << " (diff=" << get_difficulty_name(active_difficulty())
+                  << ", helpers: alloc=" << (g_fn_mem_alloc ? "ok" : "miss")
                   << ", mtnReloc=" << (g_fn_mtn_offset_to_phys ? "ok" : "miss")
+                  << ", plId=" << (g_fn_get_pl_id ? "ok" : "miss")
                   << ", room=" << (g_fn_get_p_room ? "ok" : "miss")
-                  << ", lvup=" << (g_fn_basara_dama_lv_up ? "ok" : "miss")
                   << ", delEff=" << (g_fn_del_atk_effect ? "ok" : "miss")
                   << ", plSe=" << (g_fn_pl_se_req_3d ? "ok" : "miss")
                   << ", sndSe=" << (g_fn_snd_se_req_3d ? "ok" : "miss")

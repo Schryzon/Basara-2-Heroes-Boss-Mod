@@ -7,25 +7,41 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.4.0-boss-mod.2] - 2026-12-30 (Boss Mode Fork by Schryzon)
+
+### Added & Improved
+
+- **Four Boss Mode Difficulties (Speedrun & Challenge Ready):** Switch anytime in `F1 -> Boss Mode` (saved automatically to `boss_mod.ini`):
+  - **Easy:** Up to 3 Battle Drive stocks (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
+  - **Normal (Default):** Max 1 Battle Drive stock (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
+  - **Hard:** Max 1 Battle Drive stock (full Basara Gauge only — kills no longer grant Drive); using Basara Art or Battle Drive drains the other; Basara Gauge auto-refills at 45% HP or lower and accelerates further at Red HP.
+  - **Extreme (True Boss):** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs your Battle Cry taunt instead; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
+- **In-Game `"Boss Mod by Schryzon"` Credit:** Displays directly below krixsan's in-game credit banner and `F1 -> Settings` footer whenever Boss Mode is active, including the active difficulty name.
+- **Cleaner Player-Friendly `F1` Menu & Guides:** Removed developer jargon from the regular `Boss Mode` tab, `About & Credits`, and user guides. Technical counters stay tucked neatly behind `Developer Mode`.
+
+### Fixed
+
+- **Missing Boss Charge Sound Effects:** Fixed a bug where enemy boss NPCs played their full battle cry / charge sound effects on the field while playable fighters stayed silent. Player fighters now play the authentic boss charge sound effects alongside their voice lines.
+
+---
+
 ## [1.4.0-boss-mod.1] - 2026-12-29 (Boss Mode Fork by Schryzon)
 
 ### Added & Improved
 
-- **Boss Mode Mod (`basara_boss_mod.h` / `basara_boss_mod.cpp`):**
-  - Force-loads each character's NPC boss charge motion (`motNo = 97`, optional `seqNo = 97`) on demand from the user's own `LINKDATA.AFS` (`fid = 728 + mapped_pl_id`) into the active stage heap via `cMemory::alloc` (`0x001C54E0`) and relocates it with `MtnOffsetToPhysicalAddress` (`0x001C89C8`), with bone-count parity validation.
-  - Triggers native stage boss SE (`cSndSE::seReq3D`), forced-priority ADX battle cries (`cVoice::playVoice` with `a3 = 0, t0 = 0x08`), and instant SPU2 player shouts (`cPl::plSeReq3D` bank `0`).
-  - Protects active charge-ups with native hyper-armor (`cPl::ckSuperArmor` + poise `+0x670`) and blocks Triangle presses from extending or restarting an active charge (`cPl::sub_move`, `cPl::r0_move`, and `cPl::r1_Tame`).
-  - Grants `+1` Battle Drive stock (`cPl::BasaraDamaLvUp`) whenever a human player's Basara Gauge reaches maximum while keeping the Basara Gauge full.
-  - Adds optional non-destructive Unlock Everything from start (`cGame::gameR1Title`, `cGame::gameR1PlayerSelect`, `cGame::set_SaveDataFromCard`) preserving equipped weapons, armors, skills, costumes, and items.
-  - Persists live configuration in `boss_mod.ini`.
-- **Redesigned `F1` Menu UI (`ps2_debug_panel.cpp`):**
-  - Applied a cohesive Sengoku Sumi Obsidian, Kintsugi Gold, and Vermilion Crimson ImGui theme matching `Basara2_Launcher.exe`.
-  - Promoted **Boss Mode** into a dedicated top-level card-based tab visible in normal Player Mode (with duration presets, live telemetry, and one-click Unlock All).
-  - Added a GPL-3.0-compliant **About & Credits** tab displaying upstream (`krixsan`), fork (`Schryzon`), open-source credits, and legal/license notices.
+- **Boss Mode Gameplay:**
+  - Every playable fighter performs their authentic NPC boss charge pose, glowing aura, sound effects, battle cry, and hyper-armor before Unique Skills (Triangle) and full-gauge Basara Arts (Circle), without triggering on Guard (`R1`).
+  - Pressing or mashing Triangle while a charge is already active never restarts or extends the charge window.
+  - Filling the Basara Gauge grants `+1` Battle Drive stock while keeping the Basara Gauge full.
+  - Added an optional **Unlock Everything From Start** toggle that unlocks all 30 fighters (Lv 100), skills, weapons, armors, costumes, items, stages, Extreme mode, Tournament, and Gallery entries without overwriting equipped gear.
+  - Live settings save automatically to `boss_mod.ini`.
+- **Redesigned `F1` Menu:**
+  - Applied a Sengoku dark-gold-crimson palette matching the Windows launcher.
+  - Added a dedicated top-level **Boss Mode** tab accessible in normal Player Mode plus an **About & Credits** tab.
 
 ### Fixed
 
-- **Equipment Select (`cBriefing`) Black Screen (`game_overrides.cpp`):** Removed un-emitted `missingAotEntries` function-table stubs that caused null indirect `JALR` targets when entering Free Battle preparation screens.
+- **Free Battle Preparation Black Screen:** Fixed a black-screen freeze that occurred when opening Equipment Select in Free Battle.
 
 ---
 

@@ -13,10 +13,10 @@
 ## Boss Mode Fork Maintainer & Mod Author / Pengembang Fork Boss Mode
 
 - **Schryzon** ([GitHub](https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC)) — Creator and maintainer of the **Boss Mode Fork** (GPL-3.0):
-  - Runtime Boss Mode gameplay hooks (`basara_boss_mod.h` / `basara_boss_mod.cpp`): on-demand `LINKDATA.AFS` NPC boss charge motion (`motNo = 97`) force-loader, forced-priority ADX + instant SPU2 boss charge voices, active-charge Triangle input lock, Basara-to-Drive `+1` stock reward, and optional non-destructive Unlock Everything.
-  - Equipment Select (`cBriefing`) indirect-call black-screen fix in `game_overrides.cpp`.
-  - Redesigned in-game `F1` overlay menu UI (Sengoku Sumi Obsidian / Kintsugi Gold / Vermilion Crimson theme, dedicated top-level `Boss Mode` tab, and GPL-3.0 `About & Credits` tab).
-  - *(Pembuat dan pengelola Fork Boss Mode (GPL-3.0): hook gameplay Boss Mode, pemuat paksa animasi charge boss NPC dari `LINKDATA.AFS`, suara charge ADX/SPU2, kunci input Segitiga saat charge, bonus Battle Drive +1 saat Gauge Basara penuh, Unlock Semua non-destruktif, perbaikan layar hitam `cBriefing`, dan desain ulang UI menu `F1`.)*
+  - **Boss Mode Gameplay & 4 Difficulties:** Authentic boss charge-up poses, sound effects, battle cries, hyper-armor, active-charge Triangle input lock, Basara-to-Drive rewards, 4 difficulty presets (Easy, Normal, Hard, and True Boss Extreme), and optional non-destructive Unlock Everything.
+  - **Free Battle Preparation Fix:** Resolved the Equipment Select black-screen freeze.
+  - **Redesigned `F1` Menu:** Sengoku dark/gold/crimson theme, player-friendly **Boss Mode** tab, in-game `"Boss Mod by Schryzon"` credit, and GPL-3.0 **About & Credits** tab.
+  - *(Pembuat dan pengelola Fork Boss Mode (GPL-3.0): gameplay Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss untuk semua karakter, Buka Semua instan tanpa menimpa perlengkapan, perbaikan layar hitam persiapan Free Battle, serta desain ulang menu `F1`.)*
 
 ---
 

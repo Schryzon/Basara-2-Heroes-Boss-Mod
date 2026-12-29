@@ -1,5 +1,5 @@
-// Modified 2026-12-29 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
-// Added Sengoku Obsidian/Gold/Crimson F1 theme, dedicated top-level Boss Mode tab, and GPL-3.0 About & Credits tab.
+// Modified 2026-12-29..2026-12-30 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Added Sengoku Obsidian/Gold/Crimson F1 theme, 4-difficulty Boss Mode tab, gamer-friendly UI copy, and GPL-3.0 credits.
 #include "ps2_debug_panel.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -3194,6 +3194,12 @@ namespace
         ImGui::TextColored(ImVec4(0.93f, 0.78f, 0.44f, 1.0f), "%s",
                            uiT("Translated by krixsan  \xC2\xB7  Proyek Fan 100% Gratis (Dilarang Dijual)",
                                "Translated by krixsan  \xC2\xB7  100% Free Fan Project (Not for Sale)"));
+        if (basara::boss_mod::is_boss_mod_active())
+        {
+            const auto bcfg = basara::boss_mod::get_config();
+            ImGui::TextColored(ImVec4(0.93f, 0.78f, 0.44f, 1.0f), "Boss Mod by Schryzon  \xC2\xB7  %s",
+                               basara::boss_mod::get_difficulty_name(bcfg.boss_difficulty));
+        }
         if (ImGui::SmallButton(uiT("Discord Server (Diskusi & Mod)###f1_dc", "Discord Server (Community & Mods)###f1_dc")))
         {
             OpenURL("https://discord.gg/xfsFZ8ncz");
@@ -4255,7 +4261,7 @@ namespace
         return clicked;
     }
 
-    void drawBossModeTab(PS2Runtime &runtime)
+    void drawBossModeTab(PS2Runtime &runtime, bool devMode)
     {
         uint8_t *rdram = runtime.memory().getRDRAM();
         static std::string s_bossStatus;
@@ -4269,40 +4275,138 @@ namespace
         if (ImGui::BeginChild("boss-banner", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
         {
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD_BRIGHT, "%s",
-                               uiT("BOSS MODE MOD — SENGOKU BASARA 2: HEROES", "BOSS MODE MOD — SENGOKU BASARA 2: HEROES"));
+                               uiT("BOSS MODE — SENGOKU BASARA 2: HEROES", "BOSS MODE — SENGOKU BASARA 2: HEROES"));
             ImGui::SameLine();
-            const bool any_active = cfg.boss_charge_enabled || cfg.basara_full_grants_drive;
-            drawStatusPill(any_active ? uiT("AKTIF", "ACTIVE") : uiT("NONAKTIF", "STANDBY"),
+            const bool any_active = basara::boss_mod::is_boss_mod_active();
+            char pillBuf[64] = {};
+            if (any_active)
+            {
+                std::snprintf(pillBuf, sizeof(pillBuf), "%s  \xC2\xB7  %s",
+                              uiT("AKTIF", "ACTIVE"),
+                              basara::boss_mod::get_difficulty_name(cfg.boss_difficulty));
+            }
+            else
+            {
+                std::snprintf(pillBuf, sizeof(pillBuf), "%s", uiT("NONAKTIF", "OFF"));
+            }
+            drawStatusPill(pillBuf,
                            any_active ? ui_theme::EMERALD_BG : ui_theme::MUTED_BG,
                            any_active ? ui_theme::EMERALD : ui_theme::MUTED);
 
             ImGui::Spacing();
-            ImGui::TextColored(ui_theme::MUTED,
-                               "Hooks: %u/8   |   %s: %u   |   %s: %u   |   Battle Drive +1: %u   |   %s: %u",
-                               tel.hooked_count,
-                               uiT("Animasi Boss Dimuat", "Boss Anims Loaded"), tel.boss_mot_loaded_count,
-                               uiT("Charge Dijalankan", "Charges Triggered"), tel.boss_charges_count,
-                               tel.drive_grants_count,
-                               uiT("Unlock Diterapkan", "Unlocks Applied"), tel.unlock_all_applied_count);
+            if (devMode)
+            {
+                ImGui::TextColored(ui_theme::MUTED,
+                                   "Hooks: %u/13   |   Boss SE: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
+                                   tel.hooked_count,
+                                   tel.native_boss_se_count,
+                                   tel.boss_mot_loaded_count,
+                                   tel.boss_charges_count,
+                                   tel.drive_grants_count,
+                                   tel.unlock_all_applied_count);
+            }
+            else
+            {
+                drawMutedNote(uiT("Bermain seperti boss musuh — pilih tingkat kesulitan di bawah atau atur opsi secara langsung.",
+                                  "Play like an enemy warlord boss — choose your difficulty below or customize options live."));
+            }
         }
         ImGui::EndChild();
 
         ImGui::Spacing();
 
-        // Card 1: Combat Mechanics.
+        // Card 1: Boss Mode Difficulty Tiers.
+        if (ImGui::BeginChild("boss-difficulty-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("TINGKAT KESULITAN BOSS MODE", "BOSS MODE DIFFICULTY"));
+
+            struct Diff_Option
+            {
+                int value;
+                const char *label_en;
+                const char *label_id;
+            };
+            const Diff_Option diffs[4] = {
+                {basara::boss_mod::DIFF_EASY, "Easy###bm_d0", "Easy###bm_d0"},
+                {basara::boss_mod::DIFF_NORMAL, "Normal###bm_d1", "Normal###bm_d1"},
+                {basara::boss_mod::DIFF_HARD, "Hard###bm_d2", "Hard###bm_d2"},
+                {basara::boss_mod::DIFF_EXTREME, "Extreme (True Boss)###bm_d3", "Extreme (Boss Asli)###bm_d3"},
+            };
+
+            const float btnH = 30.0f;
+            for (int i = 0; i < 4; ++i)
+            {
+                if (i > 0)
+                {
+                    ImGui::SameLine(0.0f, 8.0f);
+                }
+                const bool selected = (cfg.boss_difficulty == diffs[i].value);
+                if (selected)
+                {
+                    ImGui::PushStyleColor(ImGuiCol_Button, ui_theme::CRIMSON);
+                    ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui_theme::CRIMSON_HOVER);
+                    ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui_theme::CRIMSON_DOWN);
+                }
+                const float btnW = (i == 3) ? 175.0f : 112.0f;
+                if (ImGui::Button(uiT(diffs[i].label_id, diffs[i].label_en), ImVec2(btnW, btnH)))
+                {
+                    if (cfg.boss_difficulty != diffs[i].value)
+                    {
+                        cfg.boss_difficulty = diffs[i].value;
+                        changed = true;
+                    }
+                }
+                if (selected)
+                {
+                    ImGui::PopStyleColor(3);
+                }
+            }
+
+            ImGui::Spacing();
+            const char *desc_en = "";
+            const char *desc_id = "";
+            switch (cfg.boss_difficulty)
+            {
+                case basara::boss_mod::DIFF_EASY:
+                    desc_en = "Easy: Up to 3 Battle Drive stocks (gained from kills or a full Basara Gauge). Using Basara Art or Battle Drive does not drain the other.";
+                    desc_id = "Easy: Maksimal 3 stok Battle Drive (dari kill maupun Gauge Basara penuh). Memakai Basara Art atau Battle Drive tidak mengurangi satu sama lain.";
+                    break;
+                case basara::boss_mod::DIFF_HARD:
+                    desc_en = "Hard: Max 1 Battle Drive stock (full Basara Gauge only — kills do not grant Drive). Using Basara Art or Battle Drive drains the other. Basara Gauge auto-refills at 45% HP or lower, and faster at Red HP.";
+                    desc_id = "Hard: Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh — kill tidak memberi Drive). Memakai salah satunya akan menguras yang lain. Gauge Basara mengisi otomatis saat HP <= 45%, dan lebih cepat saat HP merah.";
+                    break;
+                case basara::boss_mod::DIFF_EXTREME:
+                    desc_en = "Extreme (True Boss): Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Battle Cry taunt instead. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
+                    desc_id = "Extreme (Boss Asli): Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan taunt teriakan. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
+                    break;
+                case basara::boss_mod::DIFF_NORMAL:
+                default:
+                    desc_en = "Normal (Default): Max 1 Battle Drive stock (gained from kills or a full Basara Gauge). Using Basara Art or Battle Drive does not drain the other.";
+                    desc_id = "Normal (Default): Maksimal 1 stok Battle Drive (dari kill maupun Gauge Basara penuh). Memakai Basara Art atau Battle Drive tidak mengurangi satu sama lain.";
+                    break;
+            }
+            ImGui::TextWrapped("%s", uiT(desc_id, desc_en));
+            drawMutedNote(uiT("Semua aturan langsung aktif saat bertarung — ideal untuk tantangan dan kategori speedrun baru.",
+                              "Rules apply immediately in battle — great for challenge runs and speedrun categories."));
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Card 2: Combat Rules.
         if (ImGui::BeginChild("boss-combat-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
         {
-            drawCardTitle(uiT("MEKANIK PERTEMPURAN BOSS", "BOSS COMBAT MECHANICS"));
+            drawCardTitle(uiT("ATURAN PERTEMPURAN BOSS", "BOSS COMBAT RULES"));
 
             changed |= ImGui::Checkbox(
                 uiT("Charge-Up Boss Sebelum Skill Unik & Basara Art###bm_chg",
                     "Boss Charge-Up Before Unique Skills & Basara Art###bm_chg"),
                 &cfg.boss_charge_enabled);
             ImGui::Indent(24.0f);
-            drawMutedNote(uiT("Memainkan animasi charge boss NPC (motNo=97), aura, dan suara sebelum Skill (Segitiga) serta Basara penuh (Lingkaran).",
-                              "Plays each character's force-loaded NPC boss charge animation (motNo=97), aura, and voice before Unique Skills (Triangle) and full-gauge Basara Arts (Circle)."));
-            drawMutedNote(uiT("Menekan Segitiga saat aura aktif tidak akan memperpanjang durasi charge. Tidak berlaku untuk Guard (R1).",
-                              "Pressing Triangle while the aura is active never extends or resets charge duration. Never triggers on Guard (R1)."));
+            drawMutedNote(uiT("Karakter melakukan pose charge boss, aura menyala, dan teriakan sebelum Skill Unik (Segitiga) serta Basara penuh (Lingkaran).",
+                              "Your fighter performs their boss charge pose, glowing aura, and shout before Unique Skills (Triangle) and full-gauge Basara Arts (Circle)."));
+            drawMutedNote(uiT("Menekan Segitiga saat aura menyala tidak memperpanjang charge. Tidak aktif saat bertahan (R1).",
+                              "Pressing Triangle during a charge will not extend or restart it. Never triggers while blocking (R1)."));
             ImGui::Unindent(24.0f);
 
             ImGui::Spacing();
@@ -4311,54 +4415,54 @@ namespace
                 uiT("Hyper-Armor Selama Charge-Up###bm_arm", "Hyper-Armor During Charge-Up###bm_arm"),
                 &cfg.hyper_armor_enabled);
             ImGui::Indent(24.0f);
-            drawMutedNote(uiT("Mencegah knockback atau stagger saat sedang charge menggunakan super-armor native game.",
-                              "Prevents knockback and stagger during the charge window using Capcom's native super-armor flag."));
+            drawMutedNote(uiT("Mencegah musuh mengganggu atau menjatuhkanmu saat sedang charge.",
+                              "Prevents enemies from staggering or knocking you back while charging up."));
             ImGui::Unindent(24.0f);
             ImGui::EndDisabled();
 
             ImGui::Spacing();
             changed |= ImGui::Checkbox(
-                uiT("Gauge Basara Penuh -> +1 Battle Drive###bm_drv", "Basara Gauge Full -> +1 Battle Drive###bm_drv"),
+                uiT("Gauge Basara Penuh -> +1 Battle Drive###bm_drv", "Full Basara Gauge -> +1 Battle Drive###bm_drv"),
                 &cfg.basara_full_grants_drive);
             ImGui::Indent(24.0f);
-            drawMutedNote(uiT("Memberikan +1 stok Sengoku Drive tiap kali Gauge Basara mencapai penuh, sambil tetap mempertahankan Gauge Basara penuh.",
-                              "Grants +1 Sengoku Drive stock whenever your Basara Gauge fills to max, while keeping the Basara Gauge full."));
+            drawMutedNote(uiT("Memberikan +1 stok Battle Drive setiap kali Gauge Basara mencapai penuh (mengikuti batas tingkat kesulitan di atas).",
+                              "Grants +1 Battle Drive stock whenever your Basara Gauge reaches 100% (subject to the active difficulty cap above)."));
             ImGui::Unindent(24.0f);
         }
         ImGui::EndChild();
 
         ImGui::Spacing();
 
-        // Card 2: Charge Timing & Voice Tuning.
+        // Card 3: Charge Timing & Voices.
         if (ImGui::BeginChild("boss-tuning-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
         {
-            drawCardTitle(uiT("DURASI CHARGE & SUARA", "CHARGE TIMING & VOICE"));
+            drawCardTitle(uiT("DURASI CHARGE & SUARA", "CHARGE TIMING & VOICES"));
 
             ImGui::BeginDisabled(!cfg.boss_charge_enabled);
 
             ImGui::SetNextItemWidth(300.0f);
             changed |= ImGui::SliderInt(
-                uiT("Durasi Charge (frame)###bm_dur", "Charge Duration (frames)###bm_dur"),
-                &cfg.charge_duration_frames, 10, 90);
+                uiT("Durasi Charge###bm_dur", "Charge Duration###bm_dur"),
+                &cfg.charge_duration_frames, 10, 90, "%d frames");
             ImGui::SameLine();
-            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "(%.2fs @ 60 FPS)", cfg.charge_duration_frames / 60.0f);
+            ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "(%.2fs)", cfg.charge_duration_frames / 60.0f);
 
             ImGui::AlignTextToFramePadding();
             ImGui::TextColored(ui_theme::MUTED, "%s", uiT("Preset Cepat:", "Quick Presets:"));
             ImGui::SameLine();
-            if (ImGui::SmallButton(uiT("Cepat (18f)###bm_p18", "Snappy (18f)###bm_p18")))
+            if (ImGui::SmallButton(uiT("Cepat (0.30d)###bm_p18", "Snappy (0.30s)###bm_p18")))
             {
                 cfg.charge_duration_frames = 18;
                 changed = true;
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton(uiT("Standar (30f)###bm_p30", "Standard (30f)###bm_p30")))
+            if (ImGui::SmallButton(uiT("Standar (0.50d)###bm_p30", "Standard (0.50s)###bm_p30")))
             {
                 cfg.charge_duration_frames = 30;
                 changed = true;
             }
             ImGui::SameLine();
-            if (ImGui::SmallButton(uiT("Dramatis (45f)###bm_p45", "Dramatic (45f)###bm_p45")))
+            if (ImGui::SmallButton(uiT("Dramatis (0.75d)###bm_p45", "Dramatic (0.75s)###bm_p45")))
             {
                 cfg.charge_duration_frames = 45;
                 changed = true;
@@ -4366,12 +4470,15 @@ namespace
 
             ImGui::Spacing();
             ImGui::SetNextItemWidth(300.0f);
-            const char *voice_items[] = {"ADX Battle Cry", "ADX Cry + SPU2 Shout", "SPU2 Shout Only"};
+            const char *voice_items[] = {
+                uiT("Teriakan Boss", "Battle Cry"),
+                uiT("Teriakan Boss + Suara Aksi", "Battle Cry + Action Shout"),
+                uiT("Suara Aksi Saja", "Action Shout Only")};
             changed |= ImGui::Combo(
-                uiT("Mode Suara Charge###bm_vox", "Charge Voice Mode###bm_vox"),
+                uiT("Gaya Suara Charge###bm_vox", "Charge Voice Style###bm_vox"),
                 &cfg.voice_mode, voice_items, 3);
-            drawMutedNote(uiT("Memicu SE boss stage native (jika tersedia), suara ADX prioritas paksa, dan teriakan SPU2 instan.",
-                              "Triggers native stage boss SE (when resident), forced-priority ADX battle cries, and instant SPU2 player shouts."));
+            drawMutedNote(uiT("Memutar efek suara charge boss dan dialog teriakan karaktermu saat mengumpulkan tenaga.",
+                              "Plays your fighter's boss charge sound effects and battle cries while powering up."));
 
             ImGui::EndDisabled();
         }
@@ -4379,38 +4486,38 @@ namespace
 
         ImGui::Spacing();
 
-        // Card 3: Progression & Save Unlocks.
+        // Card 4: Unlock Everything.
         if (ImGui::BeginChild("boss-unlock-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
         {
-            drawCardTitle(uiT("PROGRESI & UNLOCK SEMUA", "PROGRESSION & FULL UNLOCK"));
+            drawCardTitle(uiT("BUKA SEMUA KONTEN", "UNLOCK EVERYTHING"));
 
             changed |= ImGui::Checkbox(
-                uiT("Buka Semua Sejak Awal Permainan (Non-Destruktif)###bm_unl",
-                    "Unlock Everything From Start (Non-Destructive)###bm_unl"),
+                uiT("Buka Semua Sejak Awal Permainan###bm_unl",
+                    "Unlock Everything From Start###bm_unl"),
                 &cfg.unlock_all_enabled);
             ImGui::Indent(24.0f);
-            drawMutedNote(uiT("Membuka 30 karakter (Lv 100), 8 Skill, 8 Senjata, 3 Armor, Kostum, 183 Item, Extreme, Turnamen, 79 Stage & Galeri tanpa menimpa perlengkapan yang sedang dipakai.",
-                              "Unlocks all 30 characters (Lv 100), 8 Skills, 8 Weapons, 3 Armors, Costumes, 183 Items, Extreme difficulty, Tournament, 79 Stages & Gallery without overwriting equipped loadouts."));
+            drawMutedNote(uiT("Membuka semua 30 karakter (Lv 100), skill, senjata, armor, kostum, item, Extreme, Turnamen, stage, dan Galeri tanpa mengubah perlengkapan yang sedang kamu pakai.",
+                              "Unlocks all 30 fighters (Lv 100), skills, weapons, armors, costumes, items, Extreme mode, Tournament, stages, and Gallery without changing what you have equipped."));
             ImGui::Unindent(24.0f);
 
             ImGui::Spacing();
             ImGui::BeginDisabled(!rdram);
-            if (drawPrimaryButton(uiT("Terapkan Unlock Semua Sekarang###bm_unow", "Apply Unlock All Now###bm_unow")))
+            if (drawPrimaryButton(uiT("Buka Semua Sekarang###bm_unow", "Unlock Everything Now###bm_unow")))
             {
                 if (basara::boss_mod::apply_unlock_all_now(rdram))
                 {
-                    s_bossStatus = uiT("Berhasil diterapkan: Semua karakter, perlengkapan, stage, dan galeri telah terbuka.",
-                                       "Applied: All characters, skills, weapons, armors, costumes, items, stages, and gallery unlocked.");
+                    s_bossStatus = uiT("Berhasil! Semua karakter, perlengkapan, stage, dan galeri sudah terbuka.",
+                                       "Done! All fighters, gear, stages, and gallery items are now unlocked.");
                 }
             }
             ImGui::EndDisabled();
 
             ImGui::SameLine();
-            if (ImGui::Button(uiT("Reset Pengaturan Boss Mode###bm_rst", "Reset Boss Mode Defaults###bm_rst")))
+            if (ImGui::Button(uiT("Kembalikan ke Default###bm_rst", "Reset to Defaults###bm_rst")))
             {
                 basara::boss_mod::reset_defaults();
-                s_bossStatus = uiT("Pengaturan Boss Mode dikembalikan ke default (boss_mod.ini).",
-                                   "Boss Mode settings reset to defaults (boss_mod.ini).");
+                s_bossStatus = uiT("Pengaturan Boss Mode dikembalikan ke default.",
+                                   "Boss Mode settings reset to defaults.");
                 changed = false;
             }
 
@@ -4429,8 +4536,8 @@ namespace
             if (!prev_unlock_all && cfg.unlock_all_enabled && rdram)
             {
                 basara::boss_mod::apply_unlock_all_now(rdram);
-                s_bossStatus = uiT("Unlock Semua diaktifkan dan diterapkan ke RAM save saat ini.",
-                                   "Unlock Everything enabled and applied to active save RAM.");
+                s_bossStatus = uiT("Buka Semua diaktifkan dan langsung diterapkan.",
+                                   "Unlock Everything enabled and applied.");
             }
         }
     }
@@ -4442,25 +4549,25 @@ namespace
             drawCardTitle(uiT("KREDIT & PEMBUAT", "CREDITS & ATTRIBUTION"));
 
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
-                               uiT("Pembuat Port PC Asli & Lokalisasi EN/ID:", "Original PC Port Creator & EN/ID Localization:"));
+                               uiT("Pembuat Port PC Asli & Terjemahan EN/ID:", "Original PC Port Creator & EN/ID Translation:"));
             ImGui::BulletText("krixsan — https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC");
             ImGui::Indent(16.0f);
-            drawMutedNote(uiT("Port PC native, runtime PS2Recomp khusus Basara 2, launcher Windows/Linux, dan terjemahan penuh EN/ID.",
-                              "Native PC port architecture, Basara 2 runtime overrides, Windows/Linux launchers, and full EN/ID localization."));
+            drawMutedNote(uiT("Port PC asli Sengoku Basara 2: Heroes, launcher Windows/Linux, dan terjemahan penuh Bahasa Inggris & Indonesia.",
+                              "Original native PC port of Sengoku Basara 2: Heroes, Windows/Linux launchers, and full English & Indonesian localization."));
             ImGui::Unindent(16.0f);
 
             ImGui::Spacing();
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
-                               uiT("Pengembang Fork Boss Mode & UI Menu:", "Boss Mode Fork Maintainer & Menu UI:"));
+                               uiT("Pembuat Boss Mode Fork & Tampilan Menu:", "Boss Mode Fork Creator & Menu Redesign:"));
             ImGui::BulletText("Schryzon — https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC");
             ImGui::Indent(16.0f);
-            drawMutedNote(uiT("Mod Boss Mode (force-load animasi charge NPC, suara boss, kunci input Segitiga, Basara->Drive +1, Unlock Semua non-destruktif), perbaikan cBriefing, dan desain ulang menu F1.",
-                              "Boss Mode Mod (force-loaded NPC charge animations, boss voices, active-charge Triangle lock, Basara-to-Drive +1, non-destructive Unlock All), cBriefing fix, and F1 menu redesign."));
+            drawMutedNote(uiT("Mod Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss untuk semua karakter, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, serta desain ulang menu F1.",
+                              "Boss Mode Mod with 4 difficulties (Easy, Normal, Hard, Extreme), authentic boss charge poses and voices for all fighters, instant Unlock Everything, Free Battle prep black-screen fix, and redesigned F1 menu."));
             ImGui::Unindent(16.0f);
 
             ImGui::Spacing();
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
-                               uiT("Fondasi Open-Source:", "Open-Source Foundation:"));
+                               uiT("Proyek Open-Source Pendukung:", "Open-Source Foundation:"));
             ImGui::BulletText("PS2Recomp, Dear ImGui, Raylib, SDL2, stb, and PCSX2 hardware documentation.");
         }
         ImGui::EndChild();
@@ -4475,8 +4582,8 @@ namespace
                                uiT("Perangkat lunak ini adalah fork komunitas tidak resmi berlisensi GNU General Public License v3.0 (GPL-3.0). Disediakan APA ADANYA (AS-IS) tanpa jaminan apa pun; lihat berkas LICENSE dan DISCLAIMER.md di repositori.",
                                    "This software is an unofficial community fork licensed under the GNU General Public License v3.0 (GPL-3.0). Provided AS-IS with NO WARRANTY of any kind; see LICENSE and DISCLAIMER.md in the repository."));
             ImGui::Spacing();
-            drawMutedNote(uiT("Sengoku Basara 2: Heroes adalah hak cipta (C) Capcom Co., Ltd. Proyek ini 100% gratis, non-komersial, dan tidak menyertakan aset game berhak cipta. Kamu wajib memiliki salinan legal PS2 (SLPM-66848) sendiri.",
-                              "Sengoku Basara 2: Heroes is copyright (C) Capcom Co., Ltd. This project is 100% free, non-commercial, and includes zero copyrighted game assets. You must supply your own legal PS2 copy (SLPM-66848)."));
+            drawMutedNote(uiT("Sengoku Basara 2: Heroes adalah hak cipta (C) Capcom Co., Ltd. Proyek ini 100% gratis, non-komersial, dan tidak menyertakan file game berhak cipta. Kamu wajib memiliki salinan legal PS2 (SLPM-66848) sendiri.",
+                              "Sengoku Basara 2: Heroes is copyright (C) Capcom Co., Ltd. This project is 100% free, non-commercial, and includes zero copyrighted game files. You must supply your own legal PS2 copy (SLPM-66848)."));
         }
         ImGui::EndChild();
     }
@@ -4593,11 +4700,18 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
         if (ImGui::BeginMenuBar())
         {
             const basara::boss_mod::Boss_Mod_Config top_cfg = basara::boss_mod::get_config();
-            const bool boss_on = top_cfg.boss_charge_enabled || top_cfg.basara_full_grants_drive;
+            const bool boss_on = basara::boss_mod::is_boss_mod_active();
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD_BRIGHT, "BASARA 2");
             ImGui::SameLine();
-            ImGui::TextColored(boss_on ? ui_theme::EMERALD : ui_theme::MUTED,
-                               boss_on ? "[Boss Mode ON]" : "[Boss Mode OFF]");
+            if (boss_on)
+            {
+                ImGui::TextColored(ui_theme::EMERALD, "[Boss Mode: %s]",
+                                   basara::boss_mod::get_difficulty_name(top_cfg.boss_difficulty));
+            }
+            else
+            {
+                ImGui::TextColored(ui_theme::MUTED, "[Boss Mode OFF]");
+            }
             ImGui::SameLine(0.0f, 18.0f);
             ImGui::Checkbox(uiT("Mode Developer###dev_mode", "Developer Mode###dev_mode"), &s_devMode);
             if (s_devMode)
@@ -4614,7 +4728,7 @@ void PS2DebugPanel::draw(PS2Runtime &runtime)
             }
             if (ImGui::BeginTabItem(uiT("Boss Mode###BossMode", "Boss Mode###BossMode")))
             {
-                drawBossModeTab(runtime);
+                drawBossModeTab(runtime, s_devMode);
                 ImGui::EndTabItem();
             }
             if (ImGui::BeginTabItem(uiT("Kontrol###Controls", "Controls###Controls")))
