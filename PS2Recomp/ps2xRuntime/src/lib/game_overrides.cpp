@@ -39,14 +39,6 @@ namespace ps2_stubs
                                    uint32_t &sizeOut);
 }
 
-void sub_001198F8_0x1198f8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_0011A8E0_0x11a8e0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_001BD158_0x1bd158(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_001BDB90_0x1bdb90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_00213F10_0x213f10(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_0023D638_0x23d638(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-void sub_00302340_0x302340(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime);
-
 namespace
 {
     std::mutex &registryMutex()
@@ -1851,33 +1843,13 @@ namespace ps2_game_overrides
 
             const int hookedRandCount = (hooked105050 ? 1 : 0) + (hooked105070 ? 1 : 0) + (hooked1050A8 ? 1 : 0);
 
-            // Bind standalone leaf/helper sub-functions that follow `jr $ra` inside the above
-            // generated AOT files and were omitted from register_functions.cpp, eliminating ~93%
-            // of steady-state fallback interpreter trips on Basara 2.
-            struct SubEntryOverride
-            {
-                uint32_t pc;
-                PS2Runtime::RecompiledFunction fn;
-            };
-            const SubEntryOverride missingAotEntries[] = {
-                {0x00119990u, &sub_001198F8_0x1198f8},
-                {0x0011B440u, &sub_0011A8E0_0x11a8e0},
-                {0x001BD198u, &sub_001BD158_0x1bd158},
-                {0x001BDBA0u, &sub_001BDB90_0x1bdb90},
-                {0x00214010u, &sub_00213F10_0x213f10},
-                {0x002140B0u, &sub_00213F10_0x213f10},
-                {0x0023D690u, &sub_0023D638_0x23d638},
-                {0x003023C0u, &sub_00302340_0x302340},
-                {0x003023F0u, &sub_00302340_0x302340},
-            };
-            int hookedAotMissing = 0;
-            for (const auto &entry : missingAotEntries)
-            {
-                if (runtime.replaceFunction(entry.pc, entry.fn))
-                {
-                    ++hookedAotMissing;
-                }
-            }
+            // Do not force-bind sub-entry PCs (0x119990, 0x11B440, 0x1BD198, 0x1BDBA0, 0x214010,
+            // 0x2140B0, 0x23D690, 0x3023C0, 0x3023F0) onto their parent AOT functions unless
+            // ps2_recomp emitted matching `case <pc>:` entries in their `switch (ctx->pc)`.
+            // Without those cases, `0x1BD198` (cIdPoly4F::Trans) falls through into `0x1BD158`
+            // (cIdPoly4F::~cIdPoly4F), destroying live UI polygons and crashing cBriefing at 0x1BEB08.
+            // Leaving them unregistered routes them safely to ps2_interpreter.
+            const int hookedAotMissing = 0;
 
             auto lookupOrigFn = [](uint32_t pc) -> PS2Runtime::RecompiledFunction
             {
