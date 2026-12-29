@@ -8,9 +8,9 @@ namespace basara::boss_mod
 {
     enum Voice_Mode : int
     {
-        VOICE_MODE_BOSS_SE = 0,
-        VOICE_MODE_BOSS_SE_AND_SHOUT = 1,
-        VOICE_MODE_SHOUT_ONLY = 2
+        VOICE_MODE_ADX_CRY = 0,
+        VOICE_MODE_ADX_AND_SPU2 = 1,
+        VOICE_MODE_SPU2_ONLY = 2
     };
 
     struct Boss_Mod_Config
@@ -18,17 +18,17 @@ namespace basara::boss_mod
         bool basara_full_grants_drive = true;
         bool boss_charge_enabled = true;
         bool hyper_armor_enabled = true;
-        bool action_cancel_enabled = true;
+        bool unlock_all_enabled = true;
         int charge_duration_frames = 30;
-        int cancel_grace_frames = 6;
-        int voice_mode = VOICE_MODE_BOSS_SE_AND_SHOUT;
+        int voice_mode = VOICE_MODE_ADX_AND_SPU2;
     };
 
     struct Boss_Mod_Telemetry
     {
         uint32_t drive_grants_count = 0u;
         uint32_t boss_charges_count = 0u;
-        uint32_t action_cancels_count = 0u;
+        uint32_t boss_mot_loaded_count = 0u;
+        uint32_t unlock_all_applied_count = 0u;
         uint32_t hooked_count = 0u;
     };
 
@@ -40,6 +40,8 @@ namespace basara::boss_mod
     void set_config(const Boss_Mod_Config &cfg);
 
     Boss_Mod_Telemetry get_telemetry();
+
+    bool apply_unlock_all_now(uint8_t *rdram);
 
     int apply_overrides(PS2Runtime &runtime);
 } // namespace basara::boss_mod

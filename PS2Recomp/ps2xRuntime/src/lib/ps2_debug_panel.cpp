@@ -3988,9 +3988,10 @@ namespace
             std::snprintf(s_pnachPath, sizeof(s_pnachPath), "%s", chosen);
         }
 
-        ImGui::SeparatorText(uiT("Mod Boss Mode & Cancel Aksi", "Boss Mode & Fluid Action Cancel Mod"));
+        ImGui::SeparatorText(uiT("Mod Boss Mode", "Boss Mode Mod"));
         {
             basara::boss_mod::Boss_Mod_Config bcfg = basara::boss_mod::get_config();
+            const bool prev_unlock_all = bcfg.unlock_all_enabled;
             bool b_changed = false;
 
             b_changed |= ImGui::Checkbox(uiT("Charge-Up Boss Sebelum Skill & Basara###bm_chg", "Boss Charge-Up Before Skills & Basara###bm_chg"), &bcfg.boss_charge_enabled);
@@ -3999,22 +4000,28 @@ namespace
             b_changed |= ImGui::Checkbox(uiT("Hyper-Armor Saat Charge###bm_arm", "Hyper-Armor During Charge###bm_arm"), &bcfg.hyper_armor_enabled);
             ImGui::EndDisabled();
 
-            b_changed |= ImGui::Checkbox(uiT("Cancel Combo & Skill Bebas###bm_can", "Fluid Combo & Skill Canceling###bm_can"), &bcfg.action_cancel_enabled);
-            ImGui::SameLine();
             b_changed |= ImGui::Checkbox(uiT("Basara Penuh -> +1 Battle Drive###bm_drv", "Basara Full -> +1 Battle Drive###bm_drv"), &bcfg.basara_full_grants_drive);
+            ImGui::SameLine();
+            b_changed |= ImGui::Checkbox(uiT("Buka Semua Sejak Awal###bm_unl", "Unlock Everything From Start###bm_unl"), &bcfg.unlock_all_enabled);
 
             ImGui::BeginDisabled(!bcfg.boss_charge_enabled);
             ImGui::SetNextItemWidth(220.0f);
             b_changed |= ImGui::SliderInt(uiT("Durasi Charge (frame)###bm_dur", "Charge Duration (frames)###bm_dur"), &bcfg.charge_duration_frames, 10, 90);
             ImGui::SameLine();
             ImGui::SetNextItemWidth(220.0f);
-            const char *voice_items[] = {"Boss Charge SE", "Boss SE + Character Shout", "Character Shout Only"};
+            const char *voice_items[] = {"ADX Battle Cry", "ADX Cry + SPU2 Shout", "SPU2 Shout Only"};
             b_changed |= ImGui::Combo(uiT("Suara Charge###bm_vox", "Charge Voice###bm_vox"), &bcfg.voice_mode, voice_items, 3);
             ImGui::EndDisabled();
 
-            ImGui::BeginDisabled(!bcfg.action_cancel_enabled);
-            ImGui::SetNextItemWidth(220.0f);
-            b_changed |= ImGui::SliderInt(uiT("Jeda Awal Cancel (frame)###bm_grc", "Cancel Grace Window (frames)###bm_grc"), &bcfg.cancel_grace_frames, 0, 20);
+            ImGui::BeginDisabled(!rdram);
+            if (ImGui::SmallButton(uiT("Terapkan Unlock Semua Sekarang###bm_unow", "Apply Unlock All Now###bm_unow")))
+            {
+                if (basara::boss_mod::apply_unlock_all_now(rdram))
+                {
+                    s_status = uiT("Diterapkan: Semua karakter Lv 100, skill, senjata, armor, kostum, item, stage & galeri terbuka",
+                                   "Applied: All characters Lv 100, skills, weapons, armors, costumes, items, stages & gallery unlocked");
+                }
+            }
             ImGui::EndDisabled();
 
             ImGui::SameLine();
@@ -4026,11 +4033,13 @@ namespace
             {
                 basara::boss_mod::set_config(bcfg);
                 basara::boss_mod::save_config();
+                if (!prev_unlock_all && bcfg.unlock_all_enabled && rdram)
+                    basara::boss_mod::apply_unlock_all_now(rdram);
             }
 
             const basara::boss_mod::Boss_Mod_Telemetry bt = basara::boss_mod::get_telemetry();
-            ImGui::TextDisabled("Hooks: %u/7 | Charges: %u | Cancels: %u | Drive +1: %u",
-                                bt.hooked_count, bt.boss_charges_count, bt.action_cancels_count, bt.drive_grants_count);
+            ImGui::TextDisabled("Hooks: %u/8 | Boss Anim: %u | Charges: %u | Drive +1: %u | Unlocks: %u",
+                                bt.hooked_count, bt.boss_mot_loaded_count, bt.boss_charges_count, bt.drive_grants_count, bt.unlock_all_applied_count);
         }
 
         ImGui::SeparatorText(uiT("Kotak Latihan Tempur / Sandbox (Opsional)", "Combat Sandbox / Practice Modifiers (Opt-in)"));
