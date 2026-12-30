@@ -110,6 +110,7 @@ namespace basara::boss_mod
             OFF_PAD_TRIG = 0x8B8u,
             OFF_BASARA_CUR = 0x9B4u,
             OFF_BASARA_MAX = 0x9BCu,
+            OFF_BASARA_EXT_MAX = 0x9C0u,
             OFF_BASARA_EXT_CUR = 0x9C4u,
             OFF_PL_ID = 0xA36u,
             OFF_DRIVE_CUR = 0xA3Du,
@@ -166,10 +167,14 @@ namespace basara::boss_mod
             bool charge_initialized = false;
             bool bypass_charge_once = false;
             bool extreme_circle_taunt_req = false;
+            bool drive_granted_for_full_bar = false;
+            bool drive_basara_drained_this_activation = false;
+            bool prev_drive_active = false;
             uint8_t pending_action_rno1 = 0u;
             uint8_t pending_ryuha_slot = 0u;
             uint8_t bypass_action_rno1 = 0u;
             uint8_t prev_rno1 = 0u;
+            int32_t prev_basara_ext_cur = 0;
             uint32_t shout_toggle = 0u;
         };
 
@@ -454,17 +459,17 @@ namespace basara::boss_mod
                 write_u8(rdram, pl_addr + OFF_DRIVE_CUR, target_cap);
         }
 
-        void grant_drive_from_full_basara(uint8_t *rdram,
+        bool grant_drive_from_full_basara(uint8_t *rdram,
                                           R5900Context *ctx,
                                           PS2Runtime *runtime,
                                           uint32_t pl_addr)
         {
             enforce_drive_stock_cap(rdram, pl_addr);
 
-            const uint8_t cur_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
+            const uint8_t before_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
             const uint8_t max_drive = read_u8(rdram, pl_addr + OFF_DRIVE_MAX);
-            if (cur_drive >= max_drive)
-                return;
+            if (before_drive >= max_drive)
+                return true;
 
             if (g_orig_basara_dama_lv_up)
             {
@@ -474,12 +479,23 @@ namespace basara::boss_mod
                                       pl_addr, 1u);
                 t_in_mod_basara_drive_grant = false;
             }
-            else
+
+            // Guarantee the stock increment even if BasaraDamaLvUp unwound or skipped while alive.
+            if (read_u8(rdram, pl_addr + OFF_DRIVE_CUR) <= before_drive &&
+                !is_player_dead(rdram, pl_addr) &&
+                read_u8(rdram, pl_addr + OFF_RNO1) != ACTION_EVENT)
             {
-                write_u8(rdram, pl_addr + OFF_DRIVE_CUR, static_cast<uint8_t>(cur_drive + 1u));
+                const uint8_t next_drive = static_cast<uint8_t>(std::min<uint32_t>(before_drive + 1u, max_drive));
+                write_u8(rdram, pl_addr + OFF_DRIVE_CUR, next_drive);
             }
+
             enforce_drive_stock_cap(rdram, pl_addr);
-            g_drive_grants_count.fetch_add(1u, std::memory_order_relaxed);
+            if (read_u8(rdram, pl_addr + OFF_DRIVE_CUR) > before_drive)
+            {
+                g_drive_grants_count.fetch_add(1u, std::memory_order_relaxed);
+                return true;
+            }
+            return false;
         }
 
         void add_basara_sp_with_drive_check(uint8_t *rdram,
@@ -493,6 +509,7 @@ namespace basara::boss_mod
 
             const int32_t before_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
             const int32_t max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
+            const int32_t before_ext = read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR);
             if (max_basara <= 0 || before_basara >= max_basara)
                 return;
 
@@ -501,10 +518,17 @@ namespace basara::boss_mod
                                   pl_addr, static_cast<uint32_t>(add_sp));
 
             const int32_t after_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
-            if (g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
-                before_basara < max_basara && after_basara >= max_basara)
+            const int32_t after_ext = read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR);
+            const bool filled_bar = (before_basara < max_basara && after_basara >= max_basara) ||
+                                    (after_ext > before_ext);
+            if (g_basara_full_grants_drive.load(std::memory_order_relaxed) && filled_bar)
             {
-                grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+                const bool granted = grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+                std::lock_guard<std::mutex> lock(g_state_mutex);
+                Player_Mod_State &st = get_player_state_locked(pl_addr);
+                st.prev_basara_ext_cur = after_ext;
+                if (granted && after_basara >= max_basara)
+                    st.drive_granted_for_full_bar = true;
             }
         }
 
@@ -1104,6 +1128,11 @@ namespace basara::boss_mod
                 {
                     write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
                     write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
+                    std::lock_guard<std::mutex> lock(g_state_mutex);
+                    Player_Mod_State &st = get_player_state_locked(pl_addr);
+                    st.drive_basara_drained_this_activation = true;
+                    st.drive_granted_for_full_bar = false;
+                    st.prev_basara_ext_cur = 0;
                 }
             }
         }
@@ -1196,10 +1225,12 @@ namespace basara::boss_mod
 
             int32_t before_basara = 0;
             int32_t max_basara = 0;
+            int32_t before_ext = 0;
             if (track_human)
             {
                 before_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
                 max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
+                before_ext = read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR);
             }
 
             g_orig_sp_add(rdram, ctx, runtime);
@@ -1208,8 +1239,18 @@ namespace basara::boss_mod
                 return;
 
             const int32_t after_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
-            if (before_basara < max_basara && after_basara >= max_basara)
-                grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+            const int32_t after_ext = read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR);
+            const bool filled_bar = (before_basara < max_basara && after_basara >= max_basara) ||
+                                    (after_ext > before_ext);
+            if (filled_bar)
+            {
+                const bool granted = grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+                std::lock_guard<std::mutex> lock(g_state_mutex);
+                Player_Mod_State &st = get_player_state_locked(pl_addr);
+                st.prev_basara_ext_cur = after_ext;
+                if (granted && after_basara >= max_basara)
+                    st.drive_granted_for_full_bar = true;
+            }
         }
 
         // Hook 10: cPl::sub_move() @ 0x001DBCD8
@@ -1275,7 +1316,97 @@ namespace basara::boss_mod
             uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
             uint8_t cur_rno2 = read_u8(rdram, pl_addr + OFF_RNO2);
             const int diff = active_difficulty();
-            const bool extreme_active = is_boss_mod_active() && (diff == DIFF_EXTREME);
+            const bool boss_active = is_boss_mod_active();
+            const bool extreme_active = boss_active && (diff == DIFF_EXTREME);
+            const bool drive_active = (read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u;
+            const bool is_dead_state = is_player_dead(rdram, pl_addr) ||
+                                       cur_rno1 == ACTION_DIE_PROC ||
+                                       cur_rno1 == ACTION_FLY_DIE_PROC;
+
+            // Unwind-safe per-frame gauge reconciliation:
+            // Catches Basara-to-Drive grants even if cPl::spAdd unwound to the EE scheduler (e.g. during
+            // skills/SFX) or if an item/revive wrote 0x9B4 directly, and guarantees Hard/Extreme never
+            // miss Drive->Basara drain or softlock at 100% Basara with 0 Drive stocks.
+            bool need_drive_grant = false;
+            bool mark_full_bar_granted = false;
+            {
+                std::lock_guard<std::mutex> lock(g_state_mutex);
+                Player_Mod_State &st = get_player_state_locked(pl_addr);
+
+                if (is_dead_state)
+                {
+                    st.drive_granted_for_full_bar = false;
+                    st.drive_basara_drained_this_activation = false;
+                    st.prev_drive_active = false;
+                    st.prev_basara_ext_cur = 0;
+                }
+                else if (cur_rno1 != ACTION_EVENT)
+                {
+                    if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME))
+                    {
+                        const bool entered_drive_state = (cur_rno1 == ACTION_BASARA_DAMA && st.prev_rno1 != ACTION_BASARA_DAMA);
+                        const bool entered_drive_flag = (drive_active && !st.prev_drive_active);
+                        if ((entered_drive_state || entered_drive_flag) && !st.drive_basara_drained_this_activation)
+                        {
+                            write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
+                            write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
+                            st.drive_basara_drained_this_activation = true;
+                            st.drive_granted_for_full_bar = false;
+                            st.prev_basara_ext_cur = 0;
+                        }
+                    }
+
+                    if (!drive_active && cur_rno1 != ACTION_BASARA_DAMA)
+                        st.drive_basara_drained_this_activation = false;
+
+                    if (g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
+                        cur_rno1 != ACTION_SP_COMBO &&
+                        cur_rno1 != ACTION_BASARA_DAMA)
+                    {
+                        const int32_t cur_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
+                        const int32_t max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
+                        const int32_t cur_ext = read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR);
+                        const uint8_t cur_drive = read_u8(rdram, pl_addr + OFF_DRIVE_CUR);
+
+                        if (max_basara > 0)
+                        {
+                            if (cur_basara < max_basara)
+                            {
+                                if (cur_ext > st.prev_basara_ext_cur)
+                                    need_drive_grant = true;
+                                st.drive_granted_for_full_bar = false;
+                            }
+                            else
+                            {
+                                if (!st.drive_granted_for_full_bar)
+                                {
+                                    need_drive_grant = true;
+                                    mark_full_bar_granted = true;
+                                }
+                                else if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME) &&
+                                         !drive_active && cur_drive == 0u)
+                                {
+                                    need_drive_grant = true;
+                                    mark_full_bar_granted = true;
+                                }
+                            }
+                        }
+                        st.prev_basara_ext_cur = cur_ext;
+                    }
+
+                    st.prev_drive_active = drive_active;
+                }
+            }
+
+            if (need_drive_grant)
+            {
+                const bool granted = grant_drive_from_full_basara(rdram, ctx, runtime, pl_addr);
+                if (granted && mark_full_bar_granted)
+                {
+                    std::lock_guard<std::mutex> lock(g_state_mutex);
+                    get_player_state_locked(pl_addr).drive_granted_for_full_bar = true;
+                }
+            }
 
             {
                 std::lock_guard<std::mutex> lock(g_state_mutex);

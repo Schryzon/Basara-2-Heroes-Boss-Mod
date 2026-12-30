@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 ### Fixed
 
 - **Missing Boss Charge Sound Effects:** Fixed a bug where enemy boss NPCs played their full battle cry / charge sound effects on the field while playable fighters stayed silent. Player fighters now play the authentic boss charge sound effects alongside their voice lines.
+- **Full Basara Gauge Missing Battle Drive Stock (Extreme Softlock Fix):** Fixed an edge case where filling your Basara Gauge during a skill or activating Battle Drive could miss granting a Battle Drive stock and leave you stuck at a full gauge with zero Drive on Extreme. Battle Drive grants and gauge draining now reconcile every frame and protect Hard/Extreme against softlocks.
 
 ---
 
