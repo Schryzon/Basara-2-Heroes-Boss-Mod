@@ -151,8 +151,8 @@ namespace basara::boss_mod
         constexpr uint32_t BOSS_MOT_FID_BASE = 728u;
         constexpr uint32_t STAGE_HEAD_FID_MIN = 2081u;
         constexpr uint32_t STAGE_HEAD_FID_MAX = 2439u;
-        constexpr uint32_t BOSS_VOICE_PROG_PRIMARY = 21u;
-        constexpr uint32_t BOSS_VOICE_PROG_FALLBACK = 22u;
+        constexpr uint32_t BOSS_VOICE_PROG_DEATH = 21u;   // se_id = 200 + pl_id (defeat / death voice)
+        constexpr uint32_t BOSS_VOICE_PROG_CHARGE = 22u;  // se_id = 239 + pl_id (cPl::r1_Tame charge cry)
         constexpr uint32_t BOSS_VOICE_KEY_BASE = 12u;
         constexpr uint32_t BOSS_VOICE_MIN_BYTES = 512u;
         constexpr uint32_t HOST_AUDIO_SAMPLE_RATE = 48000u;
@@ -183,6 +183,7 @@ namespace basara::boss_mod
             bool drive_granted_for_full_bar = false;
             bool drive_basara_drained_this_activation = false;
             bool prev_drive_active = false;
+            bool prev_dead = false;
             uint8_t pending_action_rno1 = 0u;
             uint8_t pending_ryuha_slot = 0u;
             uint8_t bypass_action_rno1 = 0u;
@@ -240,11 +241,13 @@ namespace basara::boss_mod
         std::unordered_map<uint64_t, Boss_Motion_Cache_Entry> g_boss_motion_cache;
         std::filesystem::path g_linkdata_afs_path;
 
-        // Force-loaded PS2 ADPCM boss charge voice cache and lock-minimal host 48 kHz mixer state.
+        // Force-loaded PS2 ADPCM voice caches (Prog 22 charge cries + Prog 21 death lines) and host 48 kHz mixer state.
         std::mutex g_voice_cache_mutex;
         bool g_voice_index_built = false;
-        std::array<Boss_Voice_Locator, 32> g_boss_voice_index{};
-        std::unordered_map<uint32_t, std::shared_ptr<const std::vector<int16_t>>> g_boss_voice_pcm_cache;
+        std::array<Boss_Voice_Locator, 32> g_boss_charge_voice_index{};
+        std::array<Boss_Voice_Locator, 32> g_boss_death_voice_index{};
+        std::unordered_map<uint32_t, std::shared_ptr<const std::vector<int16_t>>> g_boss_charge_pcm_cache;
+        std::unordered_map<uint32_t, std::shared_ptr<const std::vector<int16_t>>> g_boss_death_pcm_cache;
 
         std::mutex g_voice_play_mutex;
         std::vector<Active_Host_Voice> g_active_host_voices;
@@ -948,13 +951,15 @@ namespace basara::boss_mod
         }
 
         // Scans stage Head sound banks (FID 2081..2439) inside the user's LINKDATA.AFS once per session
-        // to index each character's highest-quality NPC boss charge voice (Prog 21, Key 12 + pl_id; Prog 22 fallback).
+        // to index each fighter's authentic NPC boss charge-up cry (Head Prog 22, se_id = 239 + pl_id)
+        // and boss defeat/death voice (Head Prog 21, se_id = 200 + pl_id).
         void build_boss_voice_index_locked(const std::filesystem::path &afs_path)
         {
             if (g_voice_index_built)
                 return;
             g_voice_index_built = true;
-            g_boss_voice_index = {};
+            g_boss_charge_voice_index = {};
+            g_boss_death_voice_index = {};
 
             std::vector<uint8_t> hd;
             for (uint32_t hd_fid = STAGE_HEAD_FID_MIN; hd_fid <= STAGE_HEAD_FID_MAX; hd_fid += 2u)
@@ -994,7 +999,7 @@ namespace basara::boss_mod
                 const uint32_t smpl_max = read_le32(hd.data() + smpl_off + 8u);
                 const uint32_t vagi_max = read_le32(hd.data() + vagi_off + 8u);
 
-                for (const uint32_t prog : {BOSS_VOICE_PROG_PRIMARY, BOSS_VOICE_PROG_FALLBACK})
+                for (const uint32_t prog : {BOSS_VOICE_PROG_CHARGE, BOSS_VOICE_PROG_DEATH})
                 {
                     if (prog > prog_max || prog_off + 12u + (prog + 1u) * 4u > hd_sz)
                         continue;
@@ -1002,6 +1007,10 @@ namespace basara::boss_mod
                     const uint32_t rel = read_le32(hd.data() + prog_off + 12u + prog * 4u);
                     if (rel == 0xFFFFFFFFu || prog_off + rel + 8u > hd_sz)
                         continue;
+
+                    auto &dst_table = (prog == BOSS_VOICE_PROG_CHARGE)
+                                          ? g_boss_charge_voice_index
+                                          : g_boss_death_voice_index;
 
                     const uint32_t po = prog_off + rel;
                     const uint8_t n_splits = hd[po];
@@ -1043,21 +1052,14 @@ namespace basara::boss_mod
                             if (key < BOSS_VOICE_KEY_BASE || key >= BOSS_VOICE_KEY_BASE + 32u)
                                 continue;
                             const uint32_t pid = key - BOSS_VOICE_KEY_BASE;
-                            const Boss_Voice_Locator &cur = g_boss_voice_index[pid];
-                            const bool cand_primary = (prog == BOSS_VOICE_PROG_PRIMARY);
-                            const bool cur_primary = (cur.prog == BOSS_VOICE_PROG_PRIMARY);
+                            const Boss_Voice_Locator &cur = dst_table[pid];
 
-                            bool better = !cur.valid;
-                            if (!better && cand_primary != cur_primary)
-                                better = cand_primary;
-                            else if (!better && vag_rate != cur.vag_rate)
-                                better = (vag_rate > cur.vag_rate);
-                            else if (!better && vag_sz > cur.vag_sz)
-                                better = true;
-
+                            const bool better = !cur.valid ||
+                                                (vag_rate > cur.vag_rate) ||
+                                                (vag_rate == cur.vag_rate && vag_sz > cur.vag_sz);
                             if (better)
                             {
-                                g_boss_voice_index[pid] = Boss_Voice_Locator{
+                                dst_table[pid] = Boss_Voice_Locator{
                                     hd_fid - 1u, vag_off, vag_sz, vag_rate, static_cast<uint8_t>(prog), true};
                             }
                         }
@@ -1065,51 +1067,55 @@ namespace basara::boss_mod
                 }
             }
 
-            uint32_t indexed_count = 0u;
-            for (const Boss_Voice_Locator &loc : g_boss_voice_index)
+            uint32_t charge_count = 0u;
+            uint32_t death_count = 0u;
+            for (uint32_t i = 0u; i < 32u; ++i)
             {
-                if (loc.valid)
-                    ++indexed_count;
+                if (g_boss_charge_voice_index[i].valid)
+                    ++charge_count;
+                if (g_boss_death_voice_index[i].valid)
+                    ++death_count;
             }
-            std::cerr << "[basara_boss_mod] indexed " << indexed_count
-                      << "/32 boss charge voices from " << afs_path.filename().string() << std::endl;
+            std::cerr << "[basara_boss_mod] indexed " << charge_count << " charge (Prog 22) + "
+                      << death_count << " death (Prog 21) voices from "
+                      << afs_path.filename().string() << std::endl;
         }
 
-        std::shared_ptr<const std::vector<int16_t>> ensure_boss_voice_pcm_48k(uint32_t raw_pl_id)
+        std::shared_ptr<const std::vector<int16_t>> ensure_host_voice_pcm_48k(uint32_t raw_pl_id,
+                                                                              bool is_death_voice)
         {
             if (raw_pl_id >= 32u)
                 return nullptr;
 
-            // PlId 21 maps to 11 in Capcom's character asset tables.
-            const uint32_t mapped_pl_id = (raw_pl_id == 21u) ? 11u : raw_pl_id;
-
             // Resolve LINKDATA.AFS before locking g_voice_cache_mutex to keep lock ordering clean.
-            std::filesystem::path afs_path;
             {
                 std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
-                auto it = g_boss_voice_pcm_cache.find(mapped_pl_id);
-                if (it != g_boss_voice_pcm_cache.end())
+                auto &cache = is_death_voice ? g_boss_death_pcm_cache : g_boss_charge_pcm_cache;
+                auto it = cache.find(raw_pl_id);
+                if (it != cache.end())
                     return it->second;
             }
 
-            afs_path = resolve_linkdata_afs_path();
+            const std::filesystem::path afs_path = resolve_linkdata_afs_path();
             if (afs_path.empty())
                 return nullptr;
 
             Boss_Voice_Locator loc{};
             {
                 std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
-                auto it = g_boss_voice_pcm_cache.find(mapped_pl_id);
-                if (it != g_boss_voice_pcm_cache.end())
+                auto &cache = is_death_voice ? g_boss_death_pcm_cache : g_boss_charge_pcm_cache;
+                auto it = cache.find(raw_pl_id);
+                if (it != cache.end())
                     return it->second;
 
                 if (!g_voice_index_built)
                     build_boss_voice_index_locked(afs_path);
 
-                loc = g_boss_voice_index[mapped_pl_id];
+                const auto &index = is_death_voice ? g_boss_death_voice_index : g_boss_charge_voice_index;
+                loc = index[raw_pl_id];
                 if (!loc.valid)
                 {
-                    g_boss_voice_pcm_cache[mapped_pl_id] = nullptr;
+                    cache[raw_pl_id] = nullptr;
                     return nullptr;
                 }
             }
@@ -1135,19 +1141,22 @@ namespace basara::boss_mod
             auto shared_pcm = std::make_shared<const std::vector<int16_t>>(std::move(pcm_48k));
             {
                 std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
-                g_boss_voice_pcm_cache[mapped_pl_id] = shared_pcm;
+                auto &cache = is_death_voice ? g_boss_death_pcm_cache : g_boss_charge_pcm_cache;
+                cache[raw_pl_id] = shared_pcm;
             }
-            g_boss_voices_loaded_count.fetch_add(1u, std::memory_order_relaxed);
-            std::cerr << "[basara_boss_mod] loaded boss voice pl_id=" << mapped_pl_id
+            if (!is_death_voice)
+                g_boss_voices_loaded_count.fetch_add(1u, std::memory_order_relaxed);
+            std::cerr << "[basara_boss_mod] loaded " << (is_death_voice ? "death" : "charge")
+                      << " voice pl_id=" << raw_pl_id
                       << " (prog=" << static_cast<unsigned>(loc.prog)
                       << ", " << loc.vag_rate << "Hz -> " << HOST_AUDIO_SAMPLE_RATE
                       << "Hz, " << shared_pcm->size() << " samples)" << std::endl;
             return shared_pcm;
         }
 
-        bool play_host_boss_voice(uint32_t pl_addr, uint32_t raw_pl_id)
+        bool play_host_voice(uint32_t pl_addr, uint32_t raw_pl_id, bool is_death_voice)
         {
-            auto pcm = ensure_boss_voice_pcm_48k(raw_pl_id);
+            auto pcm = ensure_host_voice_pcm_48k(raw_pl_id, is_death_voice);
             if (!pcm || pcm->empty())
                 return false;
 
@@ -1171,6 +1180,16 @@ namespace basara::boss_mod
             g_active_host_voice_count.store(
                 static_cast<uint32_t>(g_active_host_voices.size()), std::memory_order_release);
             return true;
+        }
+
+        bool play_host_boss_voice(uint32_t pl_addr, uint32_t raw_pl_id)
+        {
+            return play_host_voice(pl_addr, raw_pl_id, false);
+        }
+
+        bool play_host_death_voice(uint32_t pl_addr, uint32_t raw_pl_id)
+        {
+            return play_host_voice(pl_addr, raw_pl_id, true);
         }
 
         // Triggers authentic charge audio:
@@ -1648,22 +1667,29 @@ namespace basara::boss_mod
             const bool boss_active = is_boss_mod_active();
             const bool extreme_active = boss_active && (diff == DIFF_EXTREME);
             const bool drive_active = (read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u;
+            const int32_t max_hp = read_s32(rdram, pl_addr + OFF_HP_MAX);
+            const bool hp_depleted = (max_hp > 0 && read_s32(rdram, pl_addr + OFF_HP) <= 0);
             const bool is_dead_state = is_player_dead(rdram, pl_addr) ||
                                        cur_rno1 == ACTION_DIE_PROC ||
-                                       cur_rno1 == ACTION_FLY_DIE_PROC;
+                                       cur_rno1 == ACTION_FLY_DIE_PROC ||
+                                       hp_depleted;
 
-            // Unwind-safe per-frame gauge reconciliation:
+            // Unwind-safe per-frame gauge reconciliation + player defeat voice edge trigger:
             // Catches Basara-to-Drive grants even if cPl::spAdd unwound to the EE scheduler (e.g. during
             // skills/SFX) or if an item/revive wrote 0x9B4 directly, and guarantees Hard/Extreme never
             // miss Drive->Basara drain or softlock at 100% Basara with 0 Drive stocks.
             bool need_drive_grant = false;
             bool mark_full_bar_granted = false;
+            bool trigger_death_voice = false;
             {
                 std::lock_guard<std::mutex> lock(g_state_mutex);
                 Player_Mod_State &st = get_player_state_locked(pl_addr);
 
                 if (is_dead_state)
                 {
+                    if (!st.prev_dead && boss_active && cur_rno1 != ACTION_EVENT)
+                        trigger_death_voice = true;
+                    st.prev_dead = true;
                     st.drive_granted_for_full_bar = false;
                     st.drive_basara_drained_this_activation = false;
                     st.prev_drive_active = false;
@@ -1671,6 +1697,7 @@ namespace basara::boss_mod
                 }
                 else if (cur_rno1 != ACTION_EVENT)
                 {
+                    st.prev_dead = false;
                     if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME))
                     {
                         const bool entered_drive_state = (cur_rno1 == ACTION_BASARA_DAMA && st.prev_rno1 != ACTION_BASARA_DAMA);
@@ -1725,6 +1752,13 @@ namespace basara::boss_mod
 
                     st.prev_drive_active = drive_active;
                 }
+            }
+
+            if (trigger_death_voice)
+            {
+                const int vmode = g_voice_mode.load(std::memory_order_relaxed);
+                if (vmode == VOICE_MODE_BOSS_CHARGE || vmode == VOICE_MODE_BOSS_AND_SHOUT)
+                    (void)play_host_death_voice(pl_addr, read_u16(rdram, pl_addr + OFF_PL_ID));
             }
 
             if (need_drive_grant)
@@ -2331,8 +2365,10 @@ namespace basara::boss_mod
         {
             std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
             g_voice_index_built = false;
-            g_boss_voice_index = {};
-            g_boss_voice_pcm_cache.clear();
+            g_boss_charge_voice_index = {};
+            g_boss_death_voice_index = {};
+            g_boss_charge_pcm_cache.clear();
+            g_boss_death_pcm_cache.clear();
         }
         {
             std::lock_guard<std::mutex> lock(g_voice_play_mutex);

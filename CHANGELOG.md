@@ -21,7 +21,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
-- **Authentic Boss Charge-Up Voices on Every Stage:** Force-loads each character's real NPC boss charge-up voice line on demand so every fighter plays their genuine boss battle cry on any stage (not only stages where they appear as an enemy boss). Fixed an init-frame scheduler unwind issue where the boss voice trigger could be skipped (`Boss Voices: 0`).
+- **Authentic Boss Charge-Up & Defeat Voices on Every Stage:** Force-loads each character's real NPC boss charge-up battle cry (`Head Prog 22`, all 30 speaking fighters) on demand so every fighter shouts their genuine boss charge line on any stage, and plays their authentic boss defeat voice (`Head Prog 21`, 29 fighters) whenever the player is defeated.
 - **Battle CPU Performance Boost (`9/9` Hot Native Functions):** Replaced 9 frequently called particle, UI quad, GIF packet, and list routines with exact native C++ versions so the game no longer falls back to the slow MIPS interpreter during heavy crowds, while keeping Equipment Select (`cBriefing`) crash-free.
 - **Full Basara Gauge Missing Battle Drive Stock (Extreme Softlock Fix):** Fixed an edge case where filling your Basara Gauge during a skill or activating Battle Drive could miss granting a Battle Drive stock and leave you stuck at a full gauge with zero Drive on Extreme. Battle Drive grants and gauge draining now reconcile every frame and protect Hard/Extreme against softlocks.
 
