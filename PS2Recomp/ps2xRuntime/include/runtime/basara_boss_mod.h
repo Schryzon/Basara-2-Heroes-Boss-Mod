@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
 // Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
-// Updated 2026-12-30: Added 4-tier Boss Mode difficulties and fixed native boss charge SE bank lookup.
+// Updated 2026-12-30: Added 4-tier Boss Mode difficulties, force-loaded ADPCM boss charge voices, and Extreme charge fake-out.
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 
 class PS2Runtime;
@@ -12,9 +13,9 @@ namespace basara::boss_mod
 {
     enum Voice_Mode : int
     {
-        VOICE_MODE_ADX_CRY = 0,
-        VOICE_MODE_ADX_AND_SPU2 = 1,
-        VOICE_MODE_SPU2_ONLY = 2
+        VOICE_MODE_BOSS_CHARGE = 0,
+        VOICE_MODE_BOSS_AND_SHOUT = 1,
+        VOICE_MODE_SHOUT_ONLY = 2
     };
 
     enum Boss_Difficulty : int
@@ -33,7 +34,7 @@ namespace basara::boss_mod
         bool unlock_all_enabled = true;
         int boss_difficulty = DIFF_NORMAL;
         int charge_duration_frames = 30;
-        int voice_mode = VOICE_MODE_ADX_AND_SPU2;
+        int voice_mode = VOICE_MODE_BOSS_CHARGE;
     };
 
     struct Boss_Mod_Telemetry
@@ -41,7 +42,7 @@ namespace basara::boss_mod
         uint32_t drive_grants_count = 0u;
         uint32_t boss_charges_count = 0u;
         uint32_t boss_mot_loaded_count = 0u;
-        uint32_t native_boss_se_count = 0u;
+        uint32_t boss_voices_loaded_count = 0u;
         uint32_t unlock_all_applied_count = 0u;
         uint32_t hooked_count = 0u;
     };
@@ -60,6 +61,9 @@ namespace basara::boss_mod
     Boss_Mod_Telemetry get_telemetry();
 
     bool apply_unlock_all_now(uint8_t *rdram);
+
+    // Mixes active force-loaded 48 kHz boss charge voice clips into an interleaved stereo int16 stream.
+    void mix_host_voice_frames(int16_t *dst, size_t frames);
 
     int apply_overrides(PS2Runtime &runtime);
 } // namespace basara::boss_mod

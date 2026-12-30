@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
 // Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
-// Updated 2026-12-30: Added 4 Boss Mode difficulties (Easy/Normal/Hard/Extreme) and fixed native boss charge SE bank lookup.
+// Updated 2026-12-30: Added 4 Boss Mode difficulties, force-loaded ADPCM boss charge voices, and Extreme charge fake-out.
 #include "runtime/basara_boss_mod.h"
 
 #include "Kernel/Stubs/CD.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
+#include "runtime/basara_settings.h"
 #include "runtime/host_archive_cache.h"
 
 #include <algorithm>
@@ -18,6 +19,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <unordered_map>
@@ -142,7 +144,18 @@ namespace basara::boss_mod
         constexpr uint32_t MAGIC_PKMT = 0x744D6B70u; // "pkMt"
         constexpr uint32_t MAGIC_PKSQ = 0x71536B70u; // "pkSq"
         constexpr uint32_t MAGIC_MTN = 0x6E744D23u;  // "#Mtn"
+        constexpr uint32_t MAGIC_HEAD = 0x64616548u; // "Head"
+        constexpr uint32_t MAGIC_PROG = 0x676F7250u; // "Prog"
+        constexpr uint32_t MAGIC_SMPL = 0x6C706D53u; // "Smpl"
+        constexpr uint32_t MAGIC_VAGI = 0x69676156u; // "Vagi"
         constexpr uint32_t BOSS_MOT_FID_BASE = 728u;
+        constexpr uint32_t STAGE_HEAD_FID_MIN = 2081u;
+        constexpr uint32_t STAGE_HEAD_FID_MAX = 2439u;
+        constexpr uint32_t BOSS_VOICE_PROG_PRIMARY = 21u;
+        constexpr uint32_t BOSS_VOICE_PROG_FALLBACK = 22u;
+        constexpr uint32_t BOSS_VOICE_KEY_BASE = 12u;
+        constexpr uint32_t BOSS_VOICE_MIN_BYTES = 512u;
+        constexpr uint32_t HOST_AUDIO_SAMPLE_RATE = 48000u;
         constexpr uint32_t TAME_MOT_SLOT = 97u;
         constexpr uint32_t SYNTH_PACK_SLOTS = 98u;
         constexpr uint32_t SYNTH_PACK_BYTES = 8u + SYNTH_PACK_SLOTS * 4u; // 400 bytes (16-byte aligned)
@@ -150,7 +163,6 @@ namespace basara::boss_mod
         constexpr uint32_t VOICE_CATEGORY_DRIVE = 7u;
         constexpr uint32_t VOICE_CATEGORY_PROVOKE = 8u;
         constexpr uint32_t VOICE_FORCE_PRIORITY_FLAG = 0x08u;
-        constexpr uint32_t BOSS_TAME_SE_OFFSET = 239u;
         constexpr uint32_t CHARGE_AURA_HUM_BANK = 7u;
         constexpr uint32_t CHARGE_AURA_HUM_SE = 189u;
         constexpr std::array<uint32_t, 5> SPU2_CHARGE_SHOUTS = {66u, 67u, 41u, 42u, 43u};
@@ -187,19 +199,36 @@ namespace basara::boss_mod
             bool load_failed = false;
         };
 
+        struct Boss_Voice_Locator
+        {
+            uint32_t bd_fid = 0u;
+            uint32_t vag_off = 0u;
+            uint32_t vag_sz = 0u;
+            uint32_t vag_rate = 0u;
+            uint8_t prog = 0u;
+            bool valid = false;
+        };
+
+        struct Active_Host_Voice
+        {
+            uint32_t pl_addr = 0u;
+            std::shared_ptr<const std::vector<int16_t>> pcm_48k;
+            size_t cursor = 0u;
+        };
+
         std::atomic<bool> g_basara_full_grants_drive{true};
         std::atomic<bool> g_boss_charge_enabled{true};
         std::atomic<bool> g_hyper_armor_enabled{true};
         std::atomic<bool> g_unlock_all_enabled{true};
         std::atomic<int> g_boss_difficulty{DIFF_NORMAL};
         std::atomic<int> g_charge_duration_frames{30};
-        std::atomic<int> g_voice_mode{VOICE_MODE_ADX_AND_SPU2};
+        std::atomic<int> g_voice_mode{VOICE_MODE_BOSS_CHARGE};
         std::atomic<uint32_t> g_activation_seq{1u};
 
         std::atomic<uint32_t> g_drive_grants_count{0u};
         std::atomic<uint32_t> g_boss_charges_count{0u};
         std::atomic<uint32_t> g_boss_mot_loaded_count{0u};
-        std::atomic<uint32_t> g_native_boss_se_count{0u};
+        std::atomic<uint32_t> g_boss_voices_loaded_count{0u};
         std::atomic<uint32_t> g_unlock_all_applied_count{0u};
         std::atomic<uint32_t> g_hooked_count{0u};
 
@@ -209,6 +238,16 @@ namespace basara::boss_mod
         std::unordered_map<uint32_t, Player_Mod_State> g_player_states;
         std::unordered_map<uint64_t, Boss_Motion_Cache_Entry> g_boss_motion_cache;
         std::filesystem::path g_linkdata_afs_path;
+
+        // Force-loaded PS2 ADPCM boss charge voice cache and lock-minimal host 48 kHz mixer state.
+        std::mutex g_voice_cache_mutex;
+        bool g_voice_index_built = false;
+        std::array<Boss_Voice_Locator, 32> g_boss_voice_index{};
+        std::unordered_map<uint32_t, std::shared_ptr<const std::vector<int16_t>>> g_boss_voice_pcm_cache;
+
+        std::mutex g_voice_play_mutex;
+        std::vector<Active_Host_Voice> g_active_host_voices;
+        std::atomic<uint32_t> g_active_host_voice_count{0u};
 
         // Hooked originals.
         PS2Runtime::RecompiledFunction g_orig_game_r1_title = nullptr;
@@ -817,10 +856,292 @@ namespace basara::boss_mod
             return true;
         }
 
+        // Decodes raw Sony PS2 SPU2 4-bit ADPCM blocks into mono 16-bit PCM.
+        void decode_ps2_adpcm(const uint8_t *data, size_t size_bytes, std::vector<int16_t> &out_pcm)
+        {
+            static constexpr int32_t COEF_0[5] = {0, 60, 115, 98, 122};
+            static constexpr int32_t COEF_1[5] = {0, 0, -52, -55, -60};
+
+            out_pcm.clear();
+            if (!data || size_bytes < 16u)
+                return;
+
+            const size_t block_count = size_bytes / 16u;
+            out_pcm.reserve(block_count * 28u);
+
+            int32_t s1 = 0;
+            int32_t s2 = 0;
+            for (size_t b = 0u; b < block_count; ++b)
+            {
+                const uint8_t *blk = data + b * 16u;
+                uint8_t shift = blk[0] & 0x0Fu;
+                if (shift > 12u)
+                    shift = 9u;
+                uint8_t filt = (blk[0] >> 4u) & 0x07u;
+                if (filt > 4u)
+                    filt = 0u;
+                const uint8_t flags = blk[1];
+
+                for (int i = 0; i < 28; ++i)
+                {
+                    const uint8_t packed = blk[2 + (i >> 1)];
+                    const uint8_t nib = (i & 1) ? static_cast<uint8_t>(packed >> 4u) : static_cast<uint8_t>(packed & 0x0Fu);
+                    const int32_t signed_nib = (nib >= 8u) ? (static_cast<int32_t>(nib) - 16) : static_cast<int32_t>(nib);
+                    const int32_t raw = signed_nib << (12u - shift);
+                    const int32_t filtered = raw + ((COEF_0[filt] * s1 + COEF_1[filt] * s2 + 32) >> 6);
+                    const int32_t clamped = std::clamp(filtered, -32768, 32767);
+                    s2 = s1;
+                    s1 = clamped;
+                    out_pcm.push_back(static_cast<int16_t>(clamped));
+                }
+
+                if (flags == 1u || flags == 7u)
+                    break;
+            }
+        }
+
+        // Linearly resamples mono PCM from src_rate to HOST_AUDIO_SAMPLE_RATE (48 kHz).
+        std::vector<int16_t> resample_mono_to_48k(const std::vector<int16_t> &src, uint32_t src_rate)
+        {
+            if (src.empty() || src_rate == 0u)
+                return {};
+            if (src_rate == HOST_AUDIO_SAMPLE_RATE)
+                return src;
+
+            const double ratio = static_cast<double>(src_rate) / static_cast<double>(HOST_AUDIO_SAMPLE_RATE);
+            const size_t out_len = static_cast<size_t>(
+                (static_cast<uint64_t>(src.size()) * HOST_AUDIO_SAMPLE_RATE) / src_rate);
+            if (out_len == 0u)
+                return {};
+
+            std::vector<int16_t> dst(out_len);
+            const size_t last_idx = src.size() - 1u;
+            for (size_t i = 0u; i < out_len; ++i)
+            {
+                const double pos = static_cast<double>(i) * ratio;
+                const size_t idx0 = static_cast<size_t>(pos);
+                const size_t idx1 = (idx0 < last_idx) ? (idx0 + 1u) : last_idx;
+                const double frac = pos - static_cast<double>(idx0);
+                const double val = static_cast<double>(src[idx0]) * (1.0 - frac) +
+                                   static_cast<double>(src[idx1]) * frac;
+                dst[i] = static_cast<int16_t>(std::clamp(static_cast<int32_t>(val), -32768, 32767));
+            }
+            return dst;
+        }
+
+        // Scans stage Head sound banks (FID 2081..2439) inside the user's LINKDATA.AFS once per session
+        // to index each character's highest-quality NPC boss charge voice (Prog 21, Key 12 + pl_id; Prog 22 fallback).
+        void build_boss_voice_index_locked(const std::filesystem::path &afs_path)
+        {
+            if (g_voice_index_built)
+                return;
+            g_voice_index_built = true;
+            g_boss_voice_index = {};
+
+            std::vector<uint8_t> hd;
+            for (uint32_t hd_fid = STAGE_HEAD_FID_MIN; hd_fid <= STAGE_HEAD_FID_MAX; hd_fid += 2u)
+            {
+                uint64_t hd_off = 0u;
+                uint32_t hd_sz = 0u;
+                if (!ps2x::io_cache::getAfsSubfileRange(afs_path, hd_fid, hd_off, hd_sz))
+                    continue;
+                if (hd_sz < 0x40u || hd_sz > 0x10000u)
+                    continue;
+
+                uint64_t bd_off = 0u;
+                uint32_t bd_sz = 0u;
+                if (!ps2x::io_cache::getAfsSubfileRange(afs_path, hd_fid - 1u, bd_off, bd_sz) || bd_sz < BOSS_VOICE_MIN_BYTES)
+                    continue;
+
+                hd.resize(hd_sz);
+                if (!ps2x::io_cache::readHostRangeCached(afs_path, hd_off, hd.data(), hd_sz))
+                    continue;
+                if (read_le32(hd.data()) != MAGIC_HEAD)
+                    continue;
+
+                const uint32_t prog_off = read_le32(hd.data() + 0x14u);
+                const uint32_t smpl_off = read_le32(hd.data() + 0x18u);
+                const uint32_t vagi_off = read_le32(hd.data() + 0x1Cu);
+                if (prog_off + 12u > hd_sz || smpl_off + 16u > hd_sz || vagi_off + 16u > hd_sz)
+                    continue;
+
+                if (read_le32(hd.data() + prog_off) != MAGIC_PROG ||
+                    read_le32(hd.data() + smpl_off) != MAGIC_SMPL ||
+                    read_le32(hd.data() + vagi_off) != MAGIC_VAGI)
+                {
+                    continue;
+                }
+
+                const uint32_t prog_max = read_le32(hd.data() + prog_off + 8u);
+                const uint32_t smpl_max = read_le32(hd.data() + smpl_off + 8u);
+                const uint32_t vagi_max = read_le32(hd.data() + vagi_off + 8u);
+
+                for (const uint32_t prog : {BOSS_VOICE_PROG_PRIMARY, BOSS_VOICE_PROG_FALLBACK})
+                {
+                    if (prog > prog_max || prog_off + 12u + (prog + 1u) * 4u > hd_sz)
+                        continue;
+
+                    const uint32_t rel = read_le32(hd.data() + prog_off + 12u + prog * 4u);
+                    if (rel == 0xFFFFFFFFu || prog_off + rel + 8u > hd_sz)
+                        continue;
+
+                    const uint32_t po = prog_off + rel;
+                    const uint8_t n_splits = hd[po];
+                    for (uint32_t k = 0u; k < n_splits; ++k)
+                    {
+                        const uint32_t sp_off = po + 8u + k * 14u;
+                        if (sp_off + 14u > hd_sz)
+                            break;
+
+                        const uint8_t low_key = hd[sp_off + 2u];
+                        const uint8_t high_key = hd[sp_off + 3u];
+                        const uint16_t smpl_idx = read_le16(hd.data() + sp_off + 12u);
+                        if (smpl_idx > smpl_max)
+                            continue;
+
+                        const uint32_t smpl_ent = smpl_off + 16u + static_cast<uint32_t>(smpl_idx) * 12u;
+                        if (smpl_ent + 12u > hd_sz)
+                            continue;
+
+                        const uint16_t vag_idx = read_le16(hd.data() + smpl_ent + 10u);
+                        if (vag_idx > vagi_max)
+                            continue;
+
+                        const uint32_t vagi_ent = vagi_off + 16u + static_cast<uint32_t>(vag_idx) * 16u;
+                        if (vagi_ent + 16u > hd_sz)
+                            continue;
+
+                        const uint32_t vag_off = read_le32(hd.data() + vagi_ent + 0u);
+                        const uint32_t vag_sz = read_le32(hd.data() + vagi_ent + 4u);
+                        const uint32_t vag_rate = read_le32(hd.data() + vagi_ent + 12u);
+                        if (vag_sz < BOSS_VOICE_MIN_BYTES || vag_off + vag_sz > bd_sz ||
+                            vag_rate < 4000u || vag_rate > HOST_AUDIO_SAMPLE_RATE)
+                        {
+                            continue;
+                        }
+
+                        for (uint32_t key = low_key; key <= high_key; ++key)
+                        {
+                            if (key < BOSS_VOICE_KEY_BASE || key >= BOSS_VOICE_KEY_BASE + 32u)
+                                continue;
+                            const uint32_t pid = key - BOSS_VOICE_KEY_BASE;
+                            const Boss_Voice_Locator &cur = g_boss_voice_index[pid];
+                            const bool cand_primary = (prog == BOSS_VOICE_PROG_PRIMARY);
+                            const bool cur_primary = (cur.prog == BOSS_VOICE_PROG_PRIMARY);
+
+                            bool better = !cur.valid;
+                            if (!better && cand_primary != cur_primary)
+                                better = cand_primary;
+                            else if (!better && vag_rate != cur.vag_rate)
+                                better = (vag_rate > cur.vag_rate);
+                            else if (!better && vag_sz > cur.vag_sz)
+                                better = true;
+
+                            if (better)
+                            {
+                                g_boss_voice_index[pid] = Boss_Voice_Locator{
+                                    hd_fid - 1u, vag_off, vag_sz, vag_rate, static_cast<uint8_t>(prog), true};
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        std::shared_ptr<const std::vector<int16_t>> ensure_boss_voice_pcm_48k(uint32_t raw_pl_id)
+        {
+            if (raw_pl_id >= 32u)
+                return nullptr;
+
+            // PlId 21 maps to 11 in Capcom's character asset tables.
+            const uint32_t mapped_pl_id = (raw_pl_id == 21u) ? 11u : raw_pl_id;
+
+            Boss_Voice_Locator loc{};
+            {
+                std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
+                auto it = g_boss_voice_pcm_cache.find(mapped_pl_id);
+                if (it != g_boss_voice_pcm_cache.end())
+                    return it->second;
+
+                if (!g_voice_index_built)
+                {
+                    const std::filesystem::path afs_path = resolve_linkdata_afs_path();
+                    if (afs_path.empty())
+                        return nullptr;
+                    build_boss_voice_index_locked(afs_path);
+                }
+
+                loc = g_boss_voice_index[mapped_pl_id];
+                if (!loc.valid)
+                {
+                    g_boss_voice_pcm_cache[mapped_pl_id] = nullptr;
+                    return nullptr;
+                }
+            }
+
+            const std::filesystem::path afs_path = resolve_linkdata_afs_path();
+            if (afs_path.empty())
+                return nullptr;
+
+            uint64_t bd_afs_off = 0u;
+            uint32_t bd_afs_sz = 0u;
+            if (!ps2x::io_cache::getAfsSubfileRange(afs_path, loc.bd_fid, bd_afs_off, bd_afs_sz) ||
+                loc.vag_off + loc.vag_sz > bd_afs_sz)
+            {
+                return nullptr;
+            }
+
+            std::vector<uint8_t> adpcm(loc.vag_sz);
+            if (!ps2x::io_cache::readHostRangeCached(afs_path, bd_afs_off + loc.vag_off, adpcm.data(), loc.vag_sz))
+                return nullptr;
+
+            std::vector<int16_t> raw_pcm;
+            decode_ps2_adpcm(adpcm.data(), adpcm.size(), raw_pcm);
+            std::vector<int16_t> pcm_48k = resample_mono_to_48k(raw_pcm, loc.vag_rate);
+            if (pcm_48k.empty())
+                return nullptr;
+
+            auto shared_pcm = std::make_shared<const std::vector<int16_t>>(std::move(pcm_48k));
+            {
+                std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
+                g_boss_voice_pcm_cache[mapped_pl_id] = shared_pcm;
+            }
+            g_boss_voices_loaded_count.fetch_add(1u, std::memory_order_relaxed);
+            return shared_pcm;
+        }
+
+        bool play_host_boss_voice(uint32_t pl_addr, uint32_t raw_pl_id)
+        {
+            auto pcm = ensure_boss_voice_pcm_48k(raw_pl_id);
+            if (!pcm || pcm->empty())
+                return false;
+
+            std::lock_guard<std::mutex> lock(g_voice_play_mutex);
+            const uint32_t key_pl = pl_addr & PS2_RAM_MASK;
+            for (Active_Host_Voice &av : g_active_host_voices)
+            {
+                if (av.pl_addr == key_pl)
+                {
+                    av.pcm_48k = std::move(pcm);
+                    av.cursor = 0u;
+                    g_active_host_voice_count.store(
+                        static_cast<uint32_t>(g_active_host_voices.size()), std::memory_order_release);
+                    return true;
+                }
+            }
+            if (g_active_host_voices.size() >= 4u)
+                g_active_host_voices.erase(g_active_host_voices.begin());
+
+            g_active_host_voices.push_back(Active_Host_Voice{key_pl, std::move(pcm), 0u});
+            g_active_host_voice_count.store(
+                static_cast<uint32_t>(g_active_host_voices.size()), std::memory_order_release);
+            return true;
+        }
+
         // Triggers authentic charge audio:
-        // 1) Native stage boss SE (small integer CSE bank handle *(room + 0xC4C), se_id = pl_id + 239)
-        // 2) Forced-priority ADX battle cry (using cPl::get_PlId for exact parity with r1_Provoke)
-        // 3) Instant SPU2 player shout from always-loaded player bank 0
+        // 1) Charge aura energy hum (cPl::plSeReq3D bank 7, cue 189)
+        // 2) Force-loaded authentic NPC boss charge voice from LINKDATA.AFS (Prog 21 / Prog 22 ADPCM -> 48 kHz host mix)
+        // 3) Optional instant SPU2 player shout from permanently loaded player bank 0
         void trigger_boss_charge_audio(uint8_t *rdram,
                                        R5900Context *ctx,
                                        PS2Runtime *runtime,
@@ -829,39 +1150,8 @@ namespace basara::boss_mod
                                        uint32_t shout_index)
         {
             const uint32_t raw_pl_id = read_u16(rdram, pl_addr + OFF_PL_ID);
-            const uint32_t se_id = raw_pl_id + BOSS_TAME_SE_OFFSET;
 
-            // 1. Native stage boss charge SE (EXACT match to cPl::r1_Tame @ 0x001E3154..0x001E3188).
-            // *(room + 0xC4C) is a small integer CSE bank index (0..63) into g_cse_banks[] @ 0x00562940.
-            if (g_fn_get_p_room && g_fn_snd_se_req_3d)
-            {
-                const uint32_t room_ptr = call_guest_helper_ret(rdram, ctx, runtime,
-                                                                g_fn_get_p_room, ADDR_GET_P_ROOM,
-                                                                ADDR_GLOBAL_C_GAME);
-                if (is_valid_guest_ptr(room_ptr, OFF_ROOM_BOSS_SE_BANK + 4u))
-                {
-                    const uint32_t boss_se_bank = read_u32(rdram, room_ptr + OFF_ROOM_BOSS_SE_BANK);
-                    if (boss_se_bank < MAX_CSE_BANK_SLOTS)
-                    {
-                        const uint32_t bank_desc = read_u32(rdram, ADDR_GLOBAL_CSE_BANKS + boss_se_bank * 4u);
-                        if (is_valid_guest_ptr(bank_desc, 16u))
-                        {
-                            const uint32_t cue_count = read_u32(rdram, bank_desc + 0x0Cu);
-                            if (se_id < cue_count)
-                            {
-                                call_guest_helper_ret(rdram, ctx, runtime,
-                                                      g_fn_snd_se_req_3d, ADDR_SND_SE_REQ_3D,
-                                                      ADDR_GLOBAL_C_SND_SE, boss_se_bank,
-                                                      se_id, pl_addr,
-                                                      0u, 0u, 0u, 0u);
-                                g_native_boss_se_count.fetch_add(1u, std::memory_order_relaxed);
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Ensure the charge aura energy SFX (bank 7, se 189) always plays cleanly on charge start.
+            // 1. Always trigger the charge aura energy hum (bank 7, se 189) on charge start.
             if (g_fn_pl_se_req_3d)
             {
                 call_guest_helper_ret(rdram, ctx, runtime,
@@ -871,24 +1161,28 @@ namespace basara::boss_mod
 
             const int vmode = g_voice_mode.load(std::memory_order_relaxed);
 
-            // 2. Character ADX battle cry (a3=0 bypasses busy-channel abort; t0=0x08 forces priority override).
-            if ((vmode == VOICE_MODE_ADX_CRY || vmode == VOICE_MODE_ADX_AND_SPU2) && g_fn_play_voice)
+            // 2. Authentic force-loaded NPC boss charge-up voice line (works on every stage for all 30 fighters).
+            if (vmode == VOICE_MODE_BOSS_CHARGE || vmode == VOICE_MODE_BOSS_AND_SHOUT)
             {
-                const uint32_t voice_pl_id = g_fn_get_pl_id
-                                                 ? call_guest_helper_ret(rdram, ctx, runtime,
-                                                                         g_fn_get_pl_id, ADDR_GET_PL_ID, pl_addr)
-                                                 : raw_pl_id;
-                const uint32_t category = (pending_rno1 == ACTION_SP_COMBO || (shout_index & 1u) == 0u)
-                                              ? VOICE_CATEGORY_DRIVE
-                                              : VOICE_CATEGORY_PROVOKE;
-                call_guest_helper_ret(rdram, ctx, runtime,
-                                      g_fn_play_voice, ADDR_PLAY_VOICE,
-                                      ADDR_GLOBAL_C_VOICE, voice_pl_id, category,
-                                      0u, VOICE_FORCE_PRIORITY_FLAG, 100u);
+                const bool played_host_vag = play_host_boss_voice(pl_addr, raw_pl_id);
+                if (!played_host_vag && g_fn_play_voice)
+                {
+                    const uint32_t voice_pl_id = g_fn_get_pl_id
+                                                     ? call_guest_helper_ret(rdram, ctx, runtime,
+                                                                             g_fn_get_pl_id, ADDR_GET_PL_ID, pl_addr)
+                                                     : raw_pl_id;
+                    const uint32_t category = (pending_rno1 == ACTION_SP_COMBO || (shout_index & 1u) == 0u)
+                                                  ? VOICE_CATEGORY_DRIVE
+                                                  : VOICE_CATEGORY_PROVOKE;
+                    call_guest_helper_ret(rdram, ctx, runtime,
+                                          g_fn_play_voice, ADDR_PLAY_VOICE,
+                                          ADDR_GLOBAL_C_VOICE, voice_pl_id, category,
+                                          0u, VOICE_FORCE_PRIORITY_FLAG, 100u);
+                }
             }
 
-            // 3. Instant zero-latency SPU2 player shout from permanently loaded player SE bank 0.
-            if ((vmode == VOICE_MODE_ADX_AND_SPU2 || vmode == VOICE_MODE_SPU2_ONLY) && g_fn_pl_se_req_3d)
+            // 3. Optional instant SPU2 player action shout from permanently loaded player SE bank 0.
+            if ((vmode == VOICE_MODE_BOSS_AND_SHOUT || vmode == VOICE_MODE_SHOUT_ONLY) && g_fn_pl_se_req_3d)
             {
                 const uint32_t shout_se = SPU2_CHARGE_SHOUTS[shout_index % SPU2_CHARGE_SHOUTS.size()];
                 call_guest_helper_ret(rdram, ctx, runtime,
@@ -1425,7 +1719,8 @@ namespace basara::boss_mod
                 }
                 else
                 {
-                    // Extreme (True Boss NPC): strictly prohibit Basara Art and route Circle presses into taunt animation.
+                    // Extreme (True Boss NPC): strictly prohibit Basara Art and turn Circle presses into a
+                    // Boss Charge-Up fake-out (pose, aura, and boss voice, then straight back to idle).
                     if (extreme_active)
                     {
                         suppress_basara_art_inputs(rdram, pl_addr);
@@ -1444,17 +1739,24 @@ namespace basara::boss_mod
                             st.extreme_circle_taunt_req = false;
                             if (!st.is_custom_charging &&
                                 !is_airborne(rdram, pl_addr) &&
-                                cur_rno1 != ACTION_PROVOKE &&
                                 cur_rno1 != ACTION_BASARA_DAMA)
                             {
+                                st.is_custom_charging = true;
+                                st.charge_initialized = false;
+                                st.pending_action_rno1 = 0u;
+                                st.pending_ryuha_slot = 0u;
+
                                 call_guest_helper_ret(rdram, ctx, runtime, g_fn_del_atk_effect, ADDR_DEL_ATK_EFFECT, pl_addr);
                                 write_u32(rdram, pl_addr + OFF_PAD_BUF_8A4, 0u);
                                 write_u32(rdram, pl_addr + OFF_PAD_BUF_8A8, 0u);
                                 write_u32(rdram, pl_addr + OFF_PAD_BUF_8AC, 0u);
-                                write_u8(rdram, pl_addr + OFF_RNO1, ACTION_PROVOKE);
+                                suppress_skill_input_during_charge(rdram, pl_addr);
+                                suppress_basara_art_inputs(rdram, pl_addr);
+                                write_u8(rdram, pl_addr + OFF_RNO1, ACTION_TAME);
                                 write_u8(rdram, pl_addr + OFF_RNO2, 0u);
-                                cur_rno1 = ACTION_PROVOKE;
+                                cur_rno1 = ACTION_TAME;
                                 cur_rno2 = 0u;
+                                g_boss_charges_count.fetch_add(1u, std::memory_order_relaxed);
                             }
                         }
                     }
@@ -1606,6 +1908,8 @@ namespace basara::boss_mod
             }
 
             suppress_skill_input_during_charge(rdram, pl_addr);
+            if (is_boss_mod_active() && active_difficulty() == DIFF_EXTREME)
+                suppress_basara_art_inputs(rdram, pl_addr);
 
             // Prevent re-initializing an already-running charge if anything reset rno2 to 0.
             if (already_initialized && read_u8(rdram, pl_addr + OFF_RNO2) == 0u)
@@ -1663,9 +1967,10 @@ namespace basara::boss_mod
             if (g_hyper_armor_enabled.load(std::memory_order_relaxed))
                 write_u16(rdram, pl_addr + OFF_POISE_TIMER, 20u);
 
-            // When r1_Tame finishes its countdown it writes rno1 = 0; immediately hand off to queued skill/Basara.
+            // When r1_Tame finishes its countdown it writes rno1 = 0; hand off to queued skill/Basara
+            // (or cleanly return to idle if this was an Extreme Circle fake-out charge with pending_rno1 == 0).
             const uint8_t after_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
-            if (after_rno1 == ACTION_WAIT && pending_rno1 != 0u)
+            if (after_rno1 == ACTION_WAIT)
             {
                 const bool extreme_block = is_boss_mod_active() &&
                                            (active_difficulty() == DIFF_EXTREME) &&
@@ -1675,7 +1980,7 @@ namespace basara::boss_mod
                 Player_Mod_State &st = get_player_state_locked(pl_addr);
                 clear_custom_charge_locked(st);
 
-                if (!extreme_block)
+                if (pending_rno1 != 0u && !extreme_block)
                 {
                     st.bypass_charge_once = true;
                     st.bypass_action_rno1 = pending_rno1;
@@ -1887,7 +2192,7 @@ namespace basara::boss_mod
         t.drive_grants_count = g_drive_grants_count.load(std::memory_order_relaxed);
         t.boss_charges_count = g_boss_charges_count.load(std::memory_order_relaxed);
         t.boss_mot_loaded_count = g_boss_mot_loaded_count.load(std::memory_order_relaxed);
-        t.native_boss_se_count = g_native_boss_se_count.load(std::memory_order_relaxed);
+        t.boss_voices_loaded_count = g_boss_voices_loaded_count.load(std::memory_order_relaxed);
         t.unlock_all_applied_count = g_unlock_all_applied_count.load(std::memory_order_relaxed);
         t.hooked_count = g_hooked_count.load(std::memory_order_relaxed);
         return t;
@@ -1896,6 +2201,61 @@ namespace basara::boss_mod
     bool apply_unlock_all_now(uint8_t *rdram)
     {
         return apply_unlock_all_internal(rdram);
+    }
+
+    void mix_host_voice_frames(int16_t *dst, size_t frames)
+    {
+        if (!dst || frames == 0u)
+            return;
+        if (g_active_host_voice_count.load(std::memory_order_acquire) == 0u)
+            return;
+        if (basara::settings::pauseOnMenu() && basara::settings::uiOverlayVisible())
+            return;
+
+        const float gain = std::clamp(basara::settings::sfxVolume(), 0.0f, 1.0f) * 0.85f;
+        const int32_t gain_q12 = static_cast<int32_t>(gain * 4096.0f);
+
+        std::lock_guard<std::mutex> lock(g_voice_play_mutex);
+        if (g_active_host_voices.empty())
+        {
+            g_active_host_voice_count.store(0u, std::memory_order_release);
+            return;
+        }
+
+        for (size_t v = 0u; v < g_active_host_voices.size();)
+        {
+            Active_Host_Voice &av = g_active_host_voices[v];
+            if (!av.pcm_48k || av.cursor >= av.pcm_48k->size())
+            {
+                g_active_host_voices.erase(g_active_host_voices.begin() + static_cast<std::ptrdiff_t>(v));
+                continue;
+            }
+
+            const std::vector<int16_t> &pcm = *av.pcm_48k;
+            const size_t avail = pcm.size() - av.cursor;
+            const size_t to_mix = std::min(frames, avail);
+
+            if (gain_q12 > 0)
+            {
+                for (size_t i = 0u; i < to_mix; ++i)
+                {
+                    const int32_t sample = (static_cast<int32_t>(pcm[av.cursor + i]) * gain_q12) >> 12;
+                    const int32_t l = std::clamp(static_cast<int32_t>(dst[i * 2u + 0u]) + sample, -32768, 32767);
+                    const int32_t r = std::clamp(static_cast<int32_t>(dst[i * 2u + 1u]) + sample, -32768, 32767);
+                    dst[i * 2u + 0u] = static_cast<int16_t>(l);
+                    dst[i * 2u + 1u] = static_cast<int16_t>(r);
+                }
+            }
+
+            av.cursor += to_mix;
+            if (av.cursor >= pcm.size())
+                g_active_host_voices.erase(g_active_host_voices.begin() + static_cast<std::ptrdiff_t>(v));
+            else
+                ++v;
+        }
+
+        g_active_host_voice_count.store(
+            static_cast<uint32_t>(g_active_host_voices.size()), std::memory_order_release);
     }
 
     int apply_overrides(PS2Runtime &runtime)
@@ -1907,6 +2267,17 @@ namespace basara::boss_mod
             g_player_states.clear();
             g_boss_motion_cache.clear();
             g_linkdata_afs_path.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
+            g_voice_index_built = false;
+            g_boss_voice_index = {};
+            g_boss_voice_pcm_cache.clear();
+        }
+        {
+            std::lock_guard<std::mutex> lock(g_voice_play_mutex);
+            g_active_host_voices.clear();
+            g_active_host_voice_count.store(0u, std::memory_order_release);
         }
 
         // Resolve pure static helper targets.

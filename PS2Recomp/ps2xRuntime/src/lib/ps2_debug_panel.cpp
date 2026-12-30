@@ -4297,9 +4297,9 @@ namespace
             if (devMode)
             {
                 ImGui::TextColored(ui_theme::MUTED,
-                                   "Hooks: %u/13   |   Boss SE: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
+                                   "Hooks: %u/13   |   Boss Voices: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
                                    tel.hooked_count,
-                                   tel.native_boss_se_count,
+                                   tel.boss_voices_loaded_count,
                                    tel.boss_mot_loaded_count,
                                    tel.boss_charges_count,
                                    tel.drive_grants_count,
@@ -4376,8 +4376,8 @@ namespace
                     desc_id = "Hard: Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh — kill tidak memberi Drive). Memakai salah satunya akan menguras yang lain. Gauge Basara mengisi otomatis saat HP <= 45%, dan lebih cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_EXTREME:
-                    desc_en = "Extreme (True Boss): Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Battle Cry taunt instead. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
-                    desc_id = "Extreme (Boss Asli): Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan taunt teriakan. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
+                    desc_en = "Extreme (True Boss): Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Boss Charge-Up battle cry without firing Basara Art. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
+                    desc_id = "Extreme (Boss Asli): Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan charge-up & teriakan boss tanpa mengeluarkan Basara Art. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_NORMAL:
                 default:
@@ -4471,8 +4471,8 @@ namespace
             ImGui::Spacing();
             ImGui::SetNextItemWidth(300.0f);
             const char *voice_items[] = {
-                uiT("Teriakan Boss", "Battle Cry"),
-                uiT("Teriakan Boss + Suara Aksi", "Battle Cry + Action Shout"),
+                uiT("Suara Charge Boss (Default)", "Boss Charge Voice (Default)"),
+                uiT("Suara Charge Boss + Suara Aksi", "Boss Voice + Action Shout"),
                 uiT("Suara Aksi Saja", "Action Shout Only")};
             changed |= ImGui::Combo(
                 uiT("Gaya Suara Charge###bm_vox", "Charge Voice Style###bm_vox"),

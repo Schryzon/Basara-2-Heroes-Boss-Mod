@@ -29,7 +29,7 @@ Play *Sengoku Basara 2: Heroes* as if your character were an enemy warlord boss 
 | **Easy** | 3 | Kills or full Basara Gauge | Independent (using one does not drain the other) | Standard game behavior |
 | **Normal** *(Default)* | 1 | Kills or full Basara Gauge | Independent (using one does not drain the other) | Standard game behavior |
 | **Hard** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | Shared *(using either drains the other)* | Starts at 45% HP or lower; speeds up at Red HP |
-| **Extreme (True Boss)** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked** *(Circle performs your Battle Cry taunt instead)*; Battle Drive drains Basara Gauge | Starts at 45% HP or lower; speeds up at Red HP |
+| **Extreme (True Boss)** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked** *(Circle triggers a Boss Charge-Up battle cry without firing Basara Art)*; Battle Drive drains Basara Gauge | Starts at 45% HP or lower; speeds up at Red HP |
 
 ### Highlights
 

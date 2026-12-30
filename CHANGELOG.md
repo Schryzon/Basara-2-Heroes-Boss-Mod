@@ -15,13 +15,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **Easy:** Up to 3 Battle Drive stocks (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
   - **Normal (Default):** Max 1 Battle Drive stock (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
   - **Hard:** Max 1 Battle Drive stock (full Basara Gauge only — kills no longer grant Drive); using Basara Art or Battle Drive drains the other; Basara Gauge auto-refills at 45% HP or lower and accelerates further at Red HP.
-  - **Extreme (True Boss):** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs your Battle Cry taunt instead; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
+  - **Extreme (True Boss):** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs a Boss Charge-Up pose and battle cry without firing Basara Art; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
 - **In-Game `"Boss Mod by Schryzon"` Credit:** Displays directly below krixsan's in-game credit banner and `F1 -> Settings` footer whenever Boss Mode is active, including the active difficulty name.
 - **Cleaner Player-Friendly `F1` Menu & Guides:** Removed developer jargon from the regular `Boss Mode` tab, `About & Credits`, and user guides. Technical counters stay tucked neatly behind `Developer Mode`.
 
 ### Fixed
 
-- **Missing Boss Charge Sound Effects:** Fixed a bug where enemy boss NPCs played their full battle cry / charge sound effects on the field while playable fighters stayed silent. Player fighters now play the authentic boss charge sound effects alongside their voice lines.
+- **Authentic Boss Charge-Up Voices on Every Stage:** Force-loads each character's real NPC boss charge-up voice line on demand so every fighter plays their genuine boss battle cry on any stage (not only stages where they appear as an enemy boss).
 - **Full Basara Gauge Missing Battle Drive Stock (Extreme Softlock Fix):** Fixed an edge case where filling your Basara Gauge during a skill or activating Battle Drive could miss granting a Battle Drive stock and leave you stuck at a full gauge with zero Drive on Extreme. Battle Drive grants and gauge draining now reconcile every frame and protect Hard/Extreme against softlocks.
 
 ---

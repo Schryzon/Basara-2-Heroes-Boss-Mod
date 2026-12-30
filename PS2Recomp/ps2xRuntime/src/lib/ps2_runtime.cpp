@@ -1,5 +1,5 @@
 // Modified 2026-12-30 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
-// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay whenever Boss Mode is active.
+// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay and mixes force-loaded boss charge voices.
 #include "ps2_runtime.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
@@ -164,7 +164,10 @@ namespace
 
         static size_t pullFrames(int16_t *dst, size_t maxFrames, void *)
         {
-            return ps2x::iop::readAudioFrames(dst, maxFrames);
+            const size_t got = ps2x::iop::readAudioFrames(dst, maxFrames);
+            if (got > 0u)
+                basara::boss_mod::mix_host_voice_frames(dst, got);
+            return got;
         }
 
         static size_t queuedFrames(void *)
@@ -209,6 +212,7 @@ namespace
             {
                 const size_t got = ps2x::iop::readAudioFrames(buffer.data(), kFrames);
                 std::fill(buffer.begin() + static_cast<std::ptrdiff_t>(got * 2u), buffer.end(), int16_t{0});
+                basara::boss_mod::mix_host_voice_frames(buffer.data(), kFrames);
                 UpdateAudioStream(stream, buffer.data(), static_cast<int>(kFrames));
             }
         }
