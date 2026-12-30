@@ -4554,15 +4554,22 @@ namespace
             ImGui::Indent(16.0f);
             drawMutedNote(uiT("Port PC asli Sengoku Basara 2: Heroes, launcher Windows/Linux, dan terjemahan penuh Bahasa Inggris & Indonesia.",
                               "Original native PC port of Sengoku Basara 2: Heroes, Windows/Linux launchers, and full English & Indonesian localization."));
+            if (ImGui::SmallButton(uiT("Trakteer krixsan (Dukungan Sukarela)###about_trk_krix", "Support krixsan on Trakteer###about_trk_krix")))
+                OpenURL("https://trakteer.id/krixsan");
             ImGui::Unindent(16.0f);
 
             ImGui::Spacing();
             ImGui::TextColored(ui_theme::KINTSUGI_GOLD, "%s",
                                uiT("Pembuat Boss Mode Fork & Tampilan Menu:", "Boss Mode Fork Creator & Menu Redesign:"));
-            ImGui::BulletText("Schryzon — https://github.com/Schryzon/Sengoku-Basara-2-Heroes-Port-PC");
+            ImGui::BulletText("Schryzon — https://github.com/Schryzon/Basara-2-Heroes-Boss-Mod");
             ImGui::Indent(16.0f);
-            drawMutedNote(uiT("Mod Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss untuk semua karakter, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, serta desain ulang menu F1.",
-                              "Boss Mode Mod with 4 difficulties (Easy, Normal, Hard, Extreme), authentic boss charge poses and voices for all fighters, instant Unlock Everything, Free Battle prep black-screen fix, and redesigned F1 menu."));
+            drawMutedNote(uiT("Mod Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss asli serta suara kekalahan, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, dan desain ulang menu F1.",
+                              "Boss Mode Mod with 4 difficulties (Easy, Normal, Hard, Extreme), authentic boss charge poses/voices and defeat voices, instant Unlock Everything, Free Battle prep fix, CPU performance boost, and redesigned F1 menu."));
+            if (ImGui::SmallButton(uiT("GitHub Sponsors Schryzon###about_ghs_schryzon", "Sponsor Schryzon on GitHub###about_ghs_schryzon")))
+                OpenURL("https://github.com/sponsors/Schryzon");
+            ImGui::SameLine();
+            if (ImGui::SmallButton(uiT("Ko-fi Schryzon###about_kofi_schryzon", "Support Schryzon on Ko-fi###about_kofi_schryzon")))
+                OpenURL("https://ko-fi.com/schryzon");
             ImGui::Unindent(16.0f);
 
             ImGui::Spacing();

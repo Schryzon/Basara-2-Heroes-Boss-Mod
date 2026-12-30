@@ -1,12 +1,26 @@
-# ⚙️ Settings Reference / Referensi Pengaturan
+# Settings Reference / Referensi Pengaturan
 
-All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLauncher**, inside the live **`F1`** in-game menu, or in `basara2.ini`.
+All port settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLauncher**, inside the live **`F1`** in-game menu, or in `basara2.ini`. All **Boss Mode** options live inside **`F1 -> Boss Mode`** and save automatically to `boss_mod.ini`.
 
-*(Seluruh pengaturan di bawah dapat diubah lewat **`Basara2_Launcher.exe`**, **RecompLauncher**, menu **`F1`** langsung di dalam game, maupun file `basara2.ini`.)*
+*(Seluruh pengaturan port di bawah dapat diubah lewat **`Basara2_Launcher.exe`**, **RecompLauncher**, menu **`F1`** langsung di dalam game, maupun `basara2.ini`. Seluruh pengaturan **Boss Mode** tersedia di **`F1 -> Boss Mode`** dan tersimpan otomatis ke `boss_mod.ini`.)*
 
 ---
 
-## 🖼️ Graphics / Grafis
+## Boss Mode (`F1 -> Boss Mode` / `boss_mod.ini`)
+
+| Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
+|---|---|---|---|
+| **Boss Difficulty** | `Easy`, `Normal`, `Hard`, `Extreme (True Boss)` | Controls max Battle Drive stocks, kill vs. Basara Drive gain, shared gauge drain, low-HP Basara auto-refill, and Extreme Basara Art lock | `Normal` |
+| **Boss Charge-Up Before Skills** | `On` / `Off` | Plays each fighter's authentic enemy-boss charge pose, glowing aura, and battle cry before Unique Skills (Triangle) and full-gauge Basara Arts (Circle); Guard (`R1`) stays instant | `On` |
+| **Charge Hyper-Armor** | `On` / `Off` | Prevents enemy hits from staggering or knocking you out of your Boss Charge-Up | `On` |
+| **Charge Voice Style** | `Boss Battle Cry`, `Boss Cry + Action Shout`, `Action Shout Only` | Chooses between the character's authentic boss battle cry (all 30 speaking fighters), layered with an action shout, or action shouts only | `Boss Battle Cry` |
+| **Charge Duration** | `6` – `120` frames (`30` = ~0.5s) | Adjusts how long the Boss Charge-Up lasts before launching the skill | `30` |
+| **Full Basara -> +1 Battle Drive** | `On` / `Off` | Grants `+1` Battle Drive stock (up to the active difficulty's cap) whenever your Basara Gauge fills to 100%, while keeping the Basara Gauge full | `On` |
+| **Unlock Everything From Start** | `On` / `Off` | Unlocks all 30 characters (Lv 100), skills, weapons, armors, costumes, items, Extreme mode, Tournament, stages, max money, and Gallery entries without overwriting equipped gear | `On` |
+
+---
+
+## Graphics / Grafis
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
@@ -26,7 +40,7 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLa
 
 ---
 
-## 🎨 Post-FX / Efek Visual
+## Post-FX / Efek Visual
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
@@ -40,17 +54,17 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLa
 
 ---
 
-## 🔊 Audio
+## Audio
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
 | **Master Volume** | `0%` – `100%` | Overall output volume | `100%` |
 | **BGM Volume** | `0%` – `100%` | Background music volume slider | `100%` |
-| **SFX Volume** | `0%` – `100%` | Sound effects and voice line volume slider | `100%` |
+| **SFX Volume** | `0%` – `100%` | Sound effects, Boss Charge-Up cries, and defeat voice volume slider | `100%` |
 
 ---
 
-## 🎮 Controls / Kontrol
+## Controls / Kontrol
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
@@ -62,7 +76,7 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLa
 
 ---
 
-## 🌐 Language & Localization / Bahasa & Terjemahan
+## Language & Localization / Bahasa & Terjemahan
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
@@ -74,7 +88,7 @@ All settings below can be changed through **`Basara2_Launcher.exe`**, **RecompLa
 
 ---
 
-## 🛠️ Advanced / Lanjutan
+## Advanced / Lanjutan
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|

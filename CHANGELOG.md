@@ -1,4 +1,4 @@
-# 📜 Changelog / Catatan Rilis
+# Changelog / Catatan Rilis
 
 All notable changes to **Basara2-NativePort** are documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
@@ -17,7 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **Hard:** Max 1 Battle Drive stock (full Basara Gauge only — kills no longer grant Drive); using Basara Art or Battle Drive drains the other; Basara Gauge auto-refills at 45% HP or lower and accelerates further at Red HP.
   - **Extreme (True Boss):** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs a Boss Charge-Up pose and battle cry without firing Basara Art; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
 - **In-Game `"Boss Mod by Schryzon"` Credit:** Displays directly below krixsan's in-game credit banner and `F1 -> Settings` footer whenever Boss Mode is active, including the active difficulty name.
-- **Cleaner Player-Friendly `F1` Menu & Guides:** Removed developer jargon from the regular `Boss Mode` tab, `About & Credits`, and user guides. Technical counters stay tucked neatly behind `Developer Mode`.
+- **Cleaner Player-Friendly `F1` Menu, Docs & Support Links:** Simplified player-facing wording across the `Boss Mode` tab, `About & Credits`, and repository documentation (keeping technical counters hidden behind `Developer Mode`), updated repository links to `Schryzon/Basara-2-Heroes-Boss-Mod`, and added optional GitHub Sponsors and Ko-fi links alongside `krixsan`'s Trakteer.
 
 ### Fixed
 

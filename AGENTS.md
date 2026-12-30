@@ -2,7 +2,7 @@
 
 ## Project Overview
 
-This repository (`Schryzon/Sengoku-Basara-2-Heroes-Port-PC`, GNU GPL-3.0) is an unofficial community fork of `krixsan/Sengoku-Basara-2-Heroes-Port-PC` (built on `PS2Recomp`). It adds Boss Mode combat hooks (with 4 challenge/speedrun difficulties), an overhauled Sengoku-themed in-game `F1` menu UI, an in-game `"Boss Mod by Schryzon"` credit overlay, and the Equipment Select (`cBriefing`) black-screen fix for *Sengoku Basara 2: Heroes* (`SLPM_668.48`, PCSX2 XOR CRC `CA857E71`).
+This repository (`Schryzon/Basara-2-Heroes-Boss-Mod`, GNU GPL-3.0) is an unofficial community fork of `krixsan/Sengoku-Basara-2-Heroes-Port-PC` (built on `PS2Recomp`). It adds Boss Mode combat hooks (with 4 challenge/speedrun difficulties), authentic force-loaded boss charge and defeat voices, an overhauled Sengoku-themed in-game `F1` menu UI, an in-game `"Boss Mod by Schryzon"` credit overlay, native hot-path CPU acceleration (`9/9` hot sub-entries), and the Equipment Select (`cBriefing`) black-screen fix for *Sengoku Basara 2: Heroes* (`SLPM_668.48`, PCSX2 XOR CRC `CA857E71`).
 
 ## Ethical & Legal Guardrails
 

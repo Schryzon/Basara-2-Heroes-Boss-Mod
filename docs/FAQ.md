@@ -1,6 +1,26 @@
-# ❓ Frequently Asked Questions / Pertanyaan yang Sering Diajukan
+# Frequently Asked Questions / Pertanyaan yang Sering Diajukan
 
-## ⚖️ Legal & Download / Legalitas & Unduhan
+## Boss Mode Fork / Mode Boss
+
+**How do I switch Boss Mode difficulties or turn Boss Mode off?**
+**EN:** Press **`F1`** anytime in-game and open the **Boss Mode** tab. You can switch between **Easy**, **Normal**, **Hard**, and **Extreme (True Boss)**, adjust charge duration or voice style, or toggle individual Boss Mode features off anytime. All changes save automatically to `boss_mod.ini`.
+**ID:** Tekan **`F1`** kapan saja di dalam game lalu buka tab **Boss Mode**. Kamu bisa memilih **Easy**, **Normal**, **Hard**, atau **Extreme (True Boss)**, mengubah durasi charge dan gaya suara, atau mematikan fitur Boss Mode kapan pun. Semua perubahan tersimpan otomatis ke `boss_mod.ini`.
+
+**Why does pressing Circle in Extreme Mode charge up without launching a Basara Art?**
+**EN:** That is intentional in **Extreme (True Boss)** difficulty! Enemy warlords in *Sengoku Basara 2: Heroes* rely on Battle Drive rather than player Basara Arts. In Extreme, Basara Art is strictly locked — pressing Circle performs a Boss Charge-Up fake-out battle cry and returns to idle, so your full Basara Gauge feeds your single Battle Drive stock instead. Switch to **Easy**, **Normal**, or **Hard** in `F1 -> Boss Mode` if you want to use Basara Arts.
+**ID:** Itu memang aturan **Extreme (True Boss)**! Di mode Extreme, Basara Art dikunci sepenuhnya sehingga menekan Lingkaran hanya melakukan gaya charge boss dan teriakan tanpa menembakkan Basara Art, dan Basara Gauge penuh digunakan untuk mengisi Battle Drive. Pindah ke **Easy**, **Normal**, atau **Hard** di `F1 -> Boss Mode` jika ingin memakai Basara Art.
+
+**Will "Unlock Everything From Start" overwrite my equipped weapon, armor, or skills?**
+**EN:** No. It is non-destructive — it unlocks characters, levels, weapons, armors, skills, items, costumes, stages, and Gallery entries without changing what you already have equipped.
+**ID:** Tidak. Fitur ini tidak menimpa senjata, armor, skill, kostum, atau item yang sedang kamu pakai.
+
+**Why does Fuma Kotaro have no charge or defeat voice?**
+**EN:** Fuma Kotaro is completely silent in the original *Sengoku Basara 2: Heroes* game and has no voice clips in Capcom's sound banks. All 30 speaking fighters play their authentic boss battle cry on charge-up, and all 29 fighters with defeat lines (everyone except Tadakatsu and Fuma) play their authentic defeat voice on death.
+**ID:** Fuma Kotaro memang karakter bisu pada game asli *Sengoku Basara 2: Heroes*. Seluruh 30 karakter bersuara lainnya memainkan teriakan charge boss asli, dan 29 karakter dengan dialog kekalahan memainkannya saat gugur.
+
+---
+
+## Legal & Download / Legalitas & Unduhan
 
 **Do I need to own the original game?**
 **EN:** Yes, 100%. You must legally own *Sengoku Basara 2: Heroes* for PlayStation 2 (`SLPM-66848`, Japan) and supply your own extracted game files.
@@ -10,9 +30,9 @@
 **EN:** Nowhere here. We do **NOT** host, share, or link to ISO downloads or copyrighted game assets. You must rip your own physical disc or use your own legal backup.
 **ID:** Kami **TIDAK** menyediakan maupun menautkan situs download ISO atau file game berhak cipta. Kamu wajib mengambil file dari disc atau backup legal milikmu sendiri.
 
-**Is this project legal?**
-**EN:** Yes. Only original fan-made wrapper tools, launcher code, documentation, and empty mod templates are distributed. Zero Capcom copyrighted files are included in the repository or releases.
-**ID:** Ya. Hanya launcher, wrapper buatan penggemar, dokumentasi, dan templat kosong yang didistribusikan. Tidak ada file berhak cipta milik Capcom di repositori maupun ZIP rilis.
+**Is this fork 100% free and legal?**
+**EN:** Yes. Only original fan-made wrapper tools, Boss Mode runtime hooks, launcher code, documentation, and empty mod templates are distributed under GNU GPL-3.0. Zero Capcom copyrighted files are included, and there are zero paywalls (GitHub Sponsors, Ko-fi, and Trakteer are strictly optional personal tip jars).
+**ID:** Ya. Hanya launcher, wrapper buatan penggemar, kode Boss Mode, dokumentasi, dan templat kosong yang dibagikan gratis di bawah lisensi GNU GPL-3.0 tanpa paywall dan tanpa aset berhak cipta milik Capcom.
 
 **Will this work with pirated copies?**
 **EN:** Pirated copies are completely unsupported. Any support request or GitHub Issue involving pirated files will be closed immediately without assistance.
@@ -20,35 +40,31 @@
 
 ---
 
-## 💻 Compatibility / Kompatibilitas
+## Compatibility / Kompatibilitas
 
 **Which version of the game is required?**
 **EN:** PlayStation 2 **Sengoku Basara 2: Heroes** (`SLPM-66848`, Japan region). The earlier base release *Sengoku Basara 2* (`SLPM-66447`) and the Wii/PS3 *HD Collection* versions are not compatible.
 **ID:** Versi PlayStation 2 **Sengoku Basara 2: Heroes** (`SLPM-66848`, region Jepang). Versi awal *Sengoku Basara 2* (`SLPM-66447`) maupun versi Wii/PS3 tidak kompatibel.
 
-**Does this work on Linux, macOS, or Android?**
-**EN:** Not yet. Version 1.1 officially supports Windows 10 and Windows 11 (64-bit) only.
-**ID:** Belum. Versi 1.1 saat ini hanya mendukung sistem operasi Windows 10 dan Windows 11 (64-bit).
+**Does this work on Linux or Steam Deck?**
+**EN:** Yes! Both Windows 10/11 (x64) and Linux x64 / Steam Deck are supported. See [docs/STEAM_DECK_GUIDE.md](STEAM_DECK_GUIDE.md) and the build instructions in `README.md`.
+**ID:** Ya! Windows 10/11 (x64) dan Linux x64 / Steam Deck didukung. Lihat [docs/STEAM_DECK_GUIDE.md](STEAM_DECK_GUIDE.md) dan panduan build di `README.md`.
 
 **Is the game translated into English and Indonesian?**
-**EN:** Yes! Version 1.1.0 includes a full non-destructive localization covering menus, Basara Shop, equipment, skills, Conquest mode, and Story/Free/Conquest battle dialogues, plus live battle subtitles. You can also download the optional `Basara2_UI_Texture_Packs.zip` from Releases for localized 2D menu graphics.
-**ID:** Ya! Versi 1.1.0 menyertakan terjemahan penuh bahasa Inggris dan Indonesia (menu, Basara Shop, senjata/item/skill, Conquest, dialog pertempuran, dan subtitle suara). Kamu juga dapat mengunduh `Basara2_UI_Texture_Packs.zip` untuk grafis menu 2D terlokalisasi.
-
-**Does this work with RecompLauncher?**
-**EN:** Yes! `v1.1.0` includes `recomplauncher.json` for one-click Easy Setup, ISO detection, graphics/language presets, save tracking, and quick mod/shader-cache actions inside RecompLauncher.
-**ID:** Ya! `v1.1.0` menyertakan `recomplauncher.json` untuk instalasi otomatis satu klik, pengaturan grafis & bahasa, manajemen save, serta akses cepat folder mod lewat RecompLauncher.
+**EN:** Yes! Full non-destructive localization by `krixsan` covers menus, Basara Shop, equipment, skills, Conquest mode, and Story/Free/Conquest battle dialogues, plus live battle subtitles. You can also download the optional `Basara2_UI_Texture_Packs.zip` from upstream Releases for localized 2D menu graphics.
+**ID:** Ya! Terjemahan penuh bahasa Inggris dan Indonesia karya `krixsan` mencakup menu, Basara Shop, senjata/item/skill, Conquest, dialog pertempuran, dan subtitle suara.
 
 **Can I use my existing PS2 memory card saves?**
 **EN:** Yes! Open `Basara2_Launcher.exe`, go to the **Save Data** tab, and use the `.ps2` memory card importer to copy your `SLPM-66848` saves into the port's `mc0/` folder.
-**ID:** Bisa! Buka `Basara2_Launcher.exe` → tab **Save Data** → gunakan fitur impor `.ps2` untuk menyalin data save `SLPM-66848` ke folder `mc0/`.
+**ID:** Bisa! Buka `Basara2_Launcher.exe` -> tab **Save Data** -> gunakan fitur impor `.ps2` untuk menyalin data save `SLPM-66848` ke folder `mc0/`.
 
 **What GPU do I need?**
 **EN:** Any GPU supporting OpenGL 4.3+ works, with a GTX 1050 / RX 560 or newer recommended for 1080p–4K upscaling at 60 FPS. Enabling `6x–8x` SSAA plus high SSAO and HDR Bloom works best on mid-to-high GPUs (e.g., RTX 3060 or better). *(Optional external Vulkan add-on support is planned for a future release; see [VULKAN-OPTIONAL.md](VULKAN-OPTIONAL.md).)*
-**ID:** GPU dengan dukungan OpenGL 4.3+, disarankan GTX 1050 / RX 560 ke atas untuk 60 FPS mulus. Untuk `6x–8x` SSAA dengan SSAO dan HDR Bloom penuh, disarankan GPU kelas menengah ke atas seperti RTX 3060+. *(Dukungan add-on Vulkan opsional direncanakan di rilis mendatang.)*
+**ID:** GPU dengan dukungan OpenGL 4.3+, disarankan GTX 1050 / RX 560 ke atas untuk 60 FPS mulus. Untuk `6x–8x` SSAA dengan SSAO dan HDR Bloom penuh, disarankan GPU kelas menengah ke atas seperti RTX 3060+.
 
 ---
 
-## 🎮 Gameplay / Permainan
+## Gameplay / Permainan
 
 **How do I change controls?**
 **EN:** You can remap keyboard, mouse (`WASD + Mouse`), and gamepad buttons anytime in the Launcher's **Controls** tab, in the live `F1` menu, or by editing `controls.ini`. See [Controls & Remapping](CONTROLS.md).
@@ -68,7 +84,7 @@
 
 ---
 
-## 🔧 Troubleshooting / Pemecahan Masalah
+## Troubleshooting / Pemecahan Masalah
 
 **The game crashes or shows a black screen on startup**
 **EN:** Make sure your graphics driver is up to date and your extracted `SLPM_668.48` + `.AFS` files are complete. Try launching with the default **OpenGL** backend and `2x` upscale first.
