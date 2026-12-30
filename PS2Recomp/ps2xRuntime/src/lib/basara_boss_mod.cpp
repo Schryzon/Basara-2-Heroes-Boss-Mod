@@ -183,7 +183,7 @@ namespace basara::boss_mod
             bool drive_granted_for_full_bar = false;
             bool drive_basara_drained_this_activation = false;
             bool prev_drive_active = false;
-            bool prev_dead = false;
+            bool prev_in_death_anim = false;
             uint8_t pending_action_rno1 = 0u;
             uint8_t pending_ryuha_slot = 0u;
             uint8_t bypass_action_rno1 = 0u;
@@ -1667,17 +1667,15 @@ namespace basara::boss_mod
             const bool boss_active = is_boss_mod_active();
             const bool extreme_active = boss_active && (diff == DIFF_EXTREME);
             const bool drive_active = (read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u;
-            const int32_t max_hp = read_s32(rdram, pl_addr + OFF_HP_MAX);
-            const bool hp_depleted = (max_hp > 0 && read_s32(rdram, pl_addr + OFF_HP) <= 0);
-            const bool is_dead_state = is_player_dead(rdram, pl_addr) ||
-                                       cur_rno1 == ACTION_DIE_PROC ||
-                                       cur_rno1 == ACTION_FLY_DIE_PROC ||
-                                       hp_depleted;
+            const bool in_death_anim = (cur_rno1 == ACTION_DIE_PROC || cur_rno1 == ACTION_FLY_DIE_PROC);
+            const bool is_dead_state = is_player_dead(rdram, pl_addr) || in_death_anim;
 
             // Unwind-safe per-frame gauge reconciliation + player defeat voice edge trigger:
             // Catches Basara-to-Drive grants even if cPl::spAdd unwound to the EE scheduler (e.g. during
             // skills/SFX) or if an item/revive wrote 0x9B4 directly, and guarantees Hard/Extreme never
             // miss Drive->Basara drain or softlock at 100% Basara with 0 Drive stocks.
+            // Death voice triggers strictly when entering ACTION_DIE_PROC (45) or ACTION_FLY_DIE_PROC (46),
+            // never on HP <= 0 alone (respecting Basara 2's survival/revival safeguards).
             bool need_drive_grant = false;
             bool mark_full_bar_granted = false;
             bool trigger_death_voice = false;
@@ -1685,11 +1683,19 @@ namespace basara::boss_mod
                 std::lock_guard<std::mutex> lock(g_state_mutex);
                 Player_Mod_State &st = get_player_state_locked(pl_addr);
 
+                if (in_death_anim)
+                {
+                    if (!st.prev_in_death_anim && boss_active)
+                        trigger_death_voice = true;
+                    st.prev_in_death_anim = true;
+                }
+                else
+                {
+                    st.prev_in_death_anim = false;
+                }
+
                 if (is_dead_state)
                 {
-                    if (!st.prev_dead && boss_active && cur_rno1 != ACTION_EVENT)
-                        trigger_death_voice = true;
-                    st.prev_dead = true;
                     st.drive_granted_for_full_bar = false;
                     st.drive_basara_drained_this_activation = false;
                     st.prev_drive_active = false;
@@ -1697,7 +1703,6 @@ namespace basara::boss_mod
                 }
                 else if (cur_rno1 != ACTION_EVENT)
                 {
-                    st.prev_dead = false;
                     if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME))
                     {
                         const bool entered_drive_state = (cur_rno1 == ACTION_BASARA_DAMA && st.prev_rno1 != ACTION_BASARA_DAMA);
