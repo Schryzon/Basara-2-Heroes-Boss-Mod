@@ -177,6 +177,7 @@ namespace basara::boss_mod
         {
             bool is_custom_charging = false;
             bool charge_initialized = false;
+            bool pending_timer_override = false;
             bool bypass_charge_once = false;
             bool extreme_circle_taunt_req = false;
             bool drive_granted_for_full_bar = false;
@@ -451,6 +452,7 @@ namespace basara::boss_mod
         {
             st.is_custom_charging = false;
             st.charge_initialized = false;
+            st.pending_timer_override = false;
             st.pending_action_rno1 = 0u;
             st.pending_ryuha_slot = 0u;
         }
@@ -606,6 +608,22 @@ namespace basara::boss_mod
                 std::error_code ec;
                 if (std::filesystem::exists(candidate, ec))
                     found = candidate;
+            }
+
+            if (found.empty())
+            {
+                std::error_code ec;
+                const std::filesystem::path fallbacks[2] = {
+                    std::filesystem::path("game") / "LINKDATA" / "LINKDATA.AFS",
+                    std::filesystem::path("LINKDATA") / "LINKDATA.AFS"};
+                for (const std::filesystem::path &cand : fallbacks)
+                {
+                    if (std::filesystem::exists(cand, ec))
+                    {
+                        found = cand;
+                        break;
+                    }
+                }
             }
 
             if (!found.empty())
@@ -1046,6 +1064,15 @@ namespace basara::boss_mod
                     }
                 }
             }
+
+            uint32_t indexed_count = 0u;
+            for (const Boss_Voice_Locator &loc : g_boss_voice_index)
+            {
+                if (loc.valid)
+                    ++indexed_count;
+            }
+            std::cerr << "[basara_boss_mod] indexed " << indexed_count
+                      << "/32 boss charge voices from " << afs_path.filename().string() << std::endl;
         }
 
         std::shared_ptr<const std::vector<int16_t>> ensure_boss_voice_pcm_48k(uint32_t raw_pl_id)
@@ -1056,6 +1083,19 @@ namespace basara::boss_mod
             // PlId 21 maps to 11 in Capcom's character asset tables.
             const uint32_t mapped_pl_id = (raw_pl_id == 21u) ? 11u : raw_pl_id;
 
+            // Resolve LINKDATA.AFS before locking g_voice_cache_mutex to keep lock ordering clean.
+            std::filesystem::path afs_path;
+            {
+                std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
+                auto it = g_boss_voice_pcm_cache.find(mapped_pl_id);
+                if (it != g_boss_voice_pcm_cache.end())
+                    return it->second;
+            }
+
+            afs_path = resolve_linkdata_afs_path();
+            if (afs_path.empty())
+                return nullptr;
+
             Boss_Voice_Locator loc{};
             {
                 std::lock_guard<std::mutex> lock(g_voice_cache_mutex);
@@ -1064,12 +1104,7 @@ namespace basara::boss_mod
                     return it->second;
 
                 if (!g_voice_index_built)
-                {
-                    const std::filesystem::path afs_path = resolve_linkdata_afs_path();
-                    if (afs_path.empty())
-                        return nullptr;
                     build_boss_voice_index_locked(afs_path);
-                }
 
                 loc = g_boss_voice_index[mapped_pl_id];
                 if (!loc.valid)
@@ -1078,10 +1113,6 @@ namespace basara::boss_mod
                     return nullptr;
                 }
             }
-
-            const std::filesystem::path afs_path = resolve_linkdata_afs_path();
-            if (afs_path.empty())
-                return nullptr;
 
             uint64_t bd_afs_off = 0u;
             uint32_t bd_afs_sz = 0u;
@@ -1107,6 +1138,10 @@ namespace basara::boss_mod
                 g_boss_voice_pcm_cache[mapped_pl_id] = shared_pcm;
             }
             g_boss_voices_loaded_count.fetch_add(1u, std::memory_order_relaxed);
+            std::cerr << "[basara_boss_mod] loaded boss voice pl_id=" << mapped_pl_id
+                      << " (prog=" << static_cast<unsigned>(loc.prog)
+                      << ", " << loc.vag_rate << "Hz -> " << HOST_AUDIO_SAMPLE_RATE
+                      << "Hz, " << shared_pcm->size() << " samples)" << std::endl;
             return shared_pcm;
         }
 
@@ -1883,6 +1918,7 @@ namespace basara::boss_mod
 
             bool custom_charging = false;
             bool already_initialized = false;
+            bool pending_timer_override = false;
             uint8_t pending_rno1 = 0u;
             uint8_t pending_slot = 0u;
             uint32_t shout_idx = 0u;
@@ -1895,6 +1931,7 @@ namespace basara::boss_mod
                 {
                     custom_charging = true;
                     already_initialized = it->second.charge_initialized;
+                    pending_timer_override = it->second.pending_timer_override;
                     pending_rno1 = it->second.pending_action_rno1;
                     pending_slot = it->second.pending_ryuha_slot;
                     shout_idx = it->second.shout_toggle;
@@ -1915,6 +1952,18 @@ namespace basara::boss_mod
             if (already_initialized && read_u8(rdram, pl_addr + OFF_RNO2) == 0u)
                 write_u8(rdram, pl_addr + OFF_RNO2, 1u);
 
+            // Catch-up charge timer override if the init frame unwound before updating OFF_TAME_TIMER.
+            if (pending_timer_override && read_u8(rdram, pl_addr + OFF_RNO2) != 0u)
+            {
+                const int dur = std::clamp(g_charge_duration_frames.load(std::memory_order_relaxed), 6, 120);
+                write_u16(rdram, pl_addr + OFF_TAME_TIMER, static_cast<uint16_t>(dur));
+                pending_timer_override = false;
+                std::lock_guard<std::mutex> lock(g_state_mutex);
+                auto it = g_player_states.find(pl_addr & PS2_RAM_MASK);
+                if (it != g_player_states.end())
+                    it->second.pending_timer_override = false;
+            }
+
             const bool is_init_frame = (!already_initialized && read_u8(rdram, pl_addr + OFF_RNO2) == 0u);
             uint32_t orig_mot_pack = 0u;
             uint32_t orig_seq_pack = 0u;
@@ -1922,6 +1971,22 @@ namespace basara::boss_mod
 
             if (is_init_frame)
             {
+                // Run charge voice/SFX and mark initialized BEFORE calling g_orig_r1_tame, because
+                // r1_Tame sets rno2 = 1 and can unwind to the EE scheduler during frame-1 effect spawns.
+                trigger_boss_charge_audio(rdram, ctx, runtime, pl_addr, pending_rno1, shout_idx);
+
+                {
+                    std::lock_guard<std::mutex> lock(g_state_mutex);
+                    auto it = g_player_states.find(pl_addr & PS2_RAM_MASK);
+                    if (it != g_player_states.end())
+                    {
+                        it->second.charge_initialized = true;
+                        it->second.pending_timer_override = true;
+                        ++it->second.shout_toggle;
+                    }
+                }
+                pending_timer_override = true;
+
                 orig_mot_pack = read_u32(rdram, pl_addr + OFF_MOT_PACK);
                 orig_seq_pack = read_u32(rdram, pl_addr + OFF_SEQ_PACK);
 
@@ -1945,27 +2010,22 @@ namespace basara::boss_mod
                 write_u32(rdram, pl_addr + OFF_SEQ_PACK, orig_seq_pack);
             }
 
-            if (ctx->pc != orig_ra)
-                return;
-
-            if (is_init_frame)
+            // Override vanilla 120-frame charge duration even if r1_Tame unwound after setting rno2 = 1.
+            if (pending_timer_override && read_u8(rdram, pl_addr + OFF_RNO2) != 0u)
             {
                 const int dur = std::clamp(g_charge_duration_frames.load(std::memory_order_relaxed), 6, 120);
                 write_u16(rdram, pl_addr + OFF_TAME_TIMER, static_cast<uint16_t>(dur));
-
-                trigger_boss_charge_audio(rdram, ctx, runtime, pl_addr, pending_rno1, shout_idx);
-
                 std::lock_guard<std::mutex> lock(g_state_mutex);
                 auto it = g_player_states.find(pl_addr & PS2_RAM_MASK);
                 if (it != g_player_states.end())
-                {
-                    it->second.charge_initialized = true;
-                    ++it->second.shout_toggle;
-                }
+                    it->second.pending_timer_override = false;
             }
 
             if (g_hyper_armor_enabled.load(std::memory_order_relaxed))
                 write_u16(rdram, pl_addr + OFF_POISE_TIMER, 20u);
+
+            if (ctx->pc != orig_ra)
+                return;
 
             // When r1_Tame finishes its countdown it writes rno1 = 0; hand off to queued skill/Basara
             // (or cleanly return to idle if this was an Extreme Circle fake-out charge with pending_rno1 == 0).
@@ -2212,7 +2272,7 @@ namespace basara::boss_mod
         if (basara::settings::pauseOnMenu() && basara::settings::uiOverlayVisible())
             return;
 
-        const float gain = std::clamp(basara::settings::sfxVolume(), 0.0f, 1.0f) * 0.85f;
+        const float gain = std::clamp(basara::settings::sfxVolume(), 0.0f, 1.0f) * 0.95f;
         const int32_t gain_q12 = static_cast<int32_t>(gain * 4096.0f);
 
         std::lock_guard<std::mutex> lock(g_voice_play_mutex);
