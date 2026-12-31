@@ -182,7 +182,14 @@ namespace basara::boss_mod
         constexpr uint32_t FLAG_DEAD_4F0 = 0x00000100u;
         constexpr uint32_t FLAG_EM_OFFICER_4F0 = 0x00010000u;
         constexpr uint32_t FLAG_EM_BOSS_4F0 = 0x000C0000u;
-        constexpr uint32_t FLAG_EM_SKIP_4F0 = 0x18914180u;
+        // Exact union of Capcom's cEmCtrl::EmSearchNear skip mask (0x01104080), DEAD (0x00000100),
+        // and cEnemy::check_Tama projectiles (0x18800000). Deliberately excludes 0x00010000 (Officers/Bosses)
+        // and 0x000C0003 (Warlord Bosses / enemy cPl).
+        constexpr uint32_t FLAG_EM_SKIP_4F0 = 0x19904180u;
+        constexpr uint32_t ADDR_GLOBAL_PL_CTRL = 0x0053C610u;
+        constexpr uint32_t GROUP_OFF_EM_ID = 0x10u;
+        constexpr uint32_t GROUP_BOSS_EM_ID_MIN = 1134u;
+        constexpr uint32_t GROUP_BOSS_EM_ID_MAX = 1165u;
         constexpr uint32_t FLAG_ENEMY_INACTIVE_798 = 0x00000002u;
         constexpr uint32_t FLAG_DEAD_7A8 = 0x20000000u;
         constexpr uint32_t FLAG_AIRBORNE_7A8 = 0x00000200u;
@@ -664,13 +671,19 @@ namespace basara::boss_mod
             if (tier != TARGET_TIER_BOSS)
                 return 0xFFFFu;
 
-            const uint16_t pid_a36 = read_u16(rdram, enemy_addr + OFF_PL_ID);
-            if (pid_a36 < 32u)
-                return pid_a36;
+            if (is_valid_guest_ptr(enemy_addr, OFF_PL_ID + 2u))
+            {
+                const uint16_t pid_a36 = read_u16(rdram, enemy_addr + OFF_PL_ID);
+                if (pid_a36 < 32u)
+                    return pid_a36;
+            }
 
-            const uint32_t pid_544 = read_u32(rdram, enemy_addr + OFF_VOICE_PL_ID_544);
-            if (pid_544 < 32u)
-                return static_cast<uint16_t>(pid_544);
+            if (is_valid_guest_ptr(enemy_addr, OFF_VOICE_PL_ID_544 + 4u))
+            {
+                const uint32_t pid_544 = read_u32(rdram, enemy_addr + OFF_VOICE_PL_ID_544);
+                if (pid_544 < 32u)
+                    return static_cast<uint16_t>(pid_544);
+            }
 
             return 0xFFFFu;
         }
@@ -678,12 +691,20 @@ namespace basara::boss_mod
         uint8_t classify_enemy_tier(const uint8_t *rdram, uint32_t enemy_addr)
         {
             const uint32_t flags_4f0 = read_u32(rdram, enemy_addr + OFF_FLAGS_4F0);
-            if ((flags_4f0 & FLAG_EM_BOSS_4F0) != 0u)
+            if ((flags_4f0 & (FLAG_EM_BOSS_4F0 | FLAG_PLAYER_MASK)) != 0u)
                 return TARGET_TIER_BOSS;
+
+            const uint32_t group_ptr = read_u32(rdram, enemy_addr + OFF_GROUP_INFO_PTR);
+            if (is_valid_guest_ptr(group_ptr, 0x48u))
+            {
+                const uint32_t em_id = read_u32(rdram, group_ptr + GROUP_OFF_EM_ID);
+                if (em_id >= GROUP_BOSS_EM_ID_MIN && em_id <= GROUP_BOSS_EM_ID_MAX)
+                    return TARGET_TIER_BOSS;
+            }
+
             if ((flags_4f0 & FLAG_EM_OFFICER_4F0) != 0u)
                 return TARGET_TIER_OFFICER;
 
-            const uint32_t group_ptr = read_u32(rdram, enemy_addr + OFF_GROUP_INFO_PTR);
             if (is_valid_guest_ptr(group_ptr, 0x48u))
             {
                 const uint32_t leader_ptr = read_u32(rdram, group_ptr + OFF_GROUP_LEADER_PTR);
@@ -744,7 +765,7 @@ namespace basara::boss_mod
                 return false;
 
             const uint32_t f4f0 = read_u32(rdram, enemy_addr + OFF_FLAGS_4F0);
-            if ((f4f0 & (FLAG_EM_SKIP_4F0 | FLAG_PLAYER_MASK)) != 0u)
+            if ((f4f0 & FLAG_EM_SKIP_4F0) != 0u)
                 return false;
 
             if (read_u8(rdram, enemy_addr + OFF_UNTARGETABLE_69B) != 0u)
@@ -799,45 +820,68 @@ namespace basara::boss_mod
                 }
             }
 
+            auto try_push_candidate = [&](uint32_t enemy_addr)
+            {
+                const uint32_t masked = enemy_addr & PS2_RAM_MASK;
+                for (const Lock_On_Candidate &existing : out)
+                {
+                    if ((existing.enemy_addr & PS2_RAM_MASK) == masked)
+                        return;
+                }
+
+                float dist = 0.0f;
+                if (!is_valid_lock_target(rdram, pl_addr, enemy_addr, max_range, dist))
+                    return;
+
+                const float h = get_enemy_height(rdram, enemy_addr);
+                const float ex = read_f32(rdram, enemy_addr + OFF_POS_X);
+                const float ey = read_f32(rdram, enemy_addr + OFF_POS_Y) + h * LOCK_ON_CHEST_HEIGHT_FRAC;
+                const float ez = read_f32(rdram, enemy_addr + OFF_POS_Z);
+
+                float sx = 0.5f;
+                float sy = 0.5f;
+                const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
+                const bool on_screen = in_front && (sx >= 0.02f && sx <= 0.98f && sy >= 0.02f && sy <= 0.98f);
+
+                // Monotonic left-to-right horizontal angle relative to camera forward vector.
+                const float to_x = ex - eye_x;
+                const float to_z = ez - eye_z;
+                const float cross_y = fwd_z * to_x - fwd_x * to_z;
+                const float dot_f = fwd_x * to_x + fwd_z * to_z;
+                const float rel_angle = std::atan2(cross_y, dot_f);
+
+                Lock_On_Candidate cand{};
+                cand.enemy_addr = enemy_addr;
+                cand.tier = classify_enemy_tier(rdram, enemy_addr);
+                cand.dist = dist;
+                cand.sx_norm = sx;
+                cand.sy_norm = sy;
+                cand.sort_key = rel_angle;
+                cand.on_screen = on_screen;
+                out.push_back(cand);
+            };
+
+            // 1. Walk cEmCtrl active moving enemy list (Bosses, Mini-Bosses, Officers, and Soldiers).
             for (uint32_t steps = 0u; steps < LOCK_ON_MAX_ENEMY_WALK && is_valid_guest_ptr(node, 16u); ++steps)
             {
                 const uint32_t enemy_addr = read_u32(rdram, node);
                 const uint32_t next_node = read_u32(rdram, node + 8u);
-
-                float dist = 0.0f;
-                if (is_valid_lock_target(rdram, pl_addr, enemy_addr, max_range, dist))
-                {
-                    const float h = get_enemy_height(rdram, enemy_addr);
-                    const float ex = read_f32(rdram, enemy_addr + OFF_POS_X);
-                    const float ey = read_f32(rdram, enemy_addr + OFF_POS_Y) + h * LOCK_ON_CHEST_HEIGHT_FRAC;
-                    const float ez = read_f32(rdram, enemy_addr + OFF_POS_Z);
-
-                    float sx = 0.5f;
-                    float sy = 0.5f;
-                    const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
-                    const bool on_screen = in_front && (sx >= 0.02f && sx <= 0.98f && sy >= 0.02f && sy <= 0.98f);
-
-                    // Monotonic left-to-right horizontal angle relative to camera forward vector.
-                    const float to_x = ex - eye_x;
-                    const float to_z = ez - eye_z;
-                    const float cross_y = fwd_z * to_x - fwd_x * to_z;
-                    const float dot_f = fwd_x * to_x + fwd_z * to_z;
-                    const float rel_angle = std::atan2(cross_y, dot_f);
-
-                    Lock_On_Candidate cand{};
-                    cand.enemy_addr = enemy_addr;
-                    cand.tier = classify_enemy_tier(rdram, enemy_addr);
-                    cand.dist = dist;
-                    cand.sx_norm = sx;
-                    cand.sy_norm = sy;
-                    cand.sort_key = rel_angle;
-                    cand.on_screen = on_screen;
-                    out.push_back(cand);
-                }
-
+                try_push_candidate(enemy_addr);
                 if (next_node == node)
                     break;
                 node = next_node;
+            }
+
+            // 2. Also inspect cPlCtrl slots (covers VS-mode enemy cPl opponents not in movingTbl).
+            for (uint32_t slot = 0u; slot < 2u; ++slot)
+            {
+                const int8_t pl_idx = read_s8(rdram, ADDR_GLOBAL_PL_CTRL + 0x2C7u + slot);
+                if (pl_idx < 0 || pl_idx >= 2)
+                    continue;
+                const uint32_t pl_sys = ADDR_GLOBAL_PL_CTRL + 0x2CCu + static_cast<uint32_t>(pl_idx) * 0x94u;
+                const uint32_t other_pl = read_u32(rdram, pl_sys + 0x84u);
+                if (other_pl != 0u)
+                    try_push_candidate(other_pl);
             }
         }
 
