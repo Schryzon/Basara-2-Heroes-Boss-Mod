@@ -64,11 +64,11 @@ All controls can be customized freely for keyboard, mouse, and gamepads without 
 
 When **Enable R2 Lock-On Mode** is turned on in `F1 -> Boss Mode` (enabled by default):
 
-- **`R2` (`RT` / `Right Shift`):** Press once in battle to lock onto the highest-priority target in range (**Enemy Bosses first**, then **Officers**, then **Normal Soldiers**). Press `R2` again to unlock.
-- **`D-Pad Left` / `D-Pad Right` (while locked on):** Cycles cleanly across nearby enemies left-to-right on screen without affecting Left Stick movement or menu navigation.
+- **`R2` (`RT` / `Right Shift`):** Press once in battle to lock onto the highest-priority target in your combat area (nearby/on-screen **Enemy Bosses first**, then **Officers**, then **Normal Soldiers**). Displays a **top-right Sengoku target plate** (with enemy name and live HP bar), a torso blade reticle, and an overhead enemy pointer chevron. Press `R2` again to unlock.
+- **`D-Pad Left` / `D-Pad Right` (while locked on):** Cycles smoothly across nearby enemies left-to-right even during combos or hitstop, without affecting Left Stick movement, `L1` skill switching, or menu navigation.
 - **Hold `Right Stick` briefly (while locked on):** Holding the camera stick for ~0.25s breaks out of Lock-On smoothly to resume manual camera control.
 
-*(Saat **Lock-On R2** aktif di `F1 -> Boss Mode`: tekan **`R2`** untuk mengunci/melepas target dengan prioritas Boss -> Perwira -> Prajurit, gunakan **`D-Pad Kiri/Kanan`** saat terkunci untuk berganti target tanpa mengganggu stik kiri maupun menu, atau tahan **Analog Kanan** sesaat untuk melepas kunci kamera.)*
+*(Saat **Lock-On R2** aktif di `F1 -> Boss Mode`: tekan **`R2`** untuk mengunci/melepas target dengan panel target Sengoku di kanan atas beserta nama & bar HP serta penanda di atas kepala musuh, gunakan **`D-Pad Kiri/Kanan`** saat terkunci untuk berganti target tanpa mengganggu stik kiri, tombol `L1`, maupun menu, atau tahan **Analog Kanan** sesaat untuk melepas kunci kamera.)*
 
 ---
 

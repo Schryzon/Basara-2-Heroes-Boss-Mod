@@ -105,23 +105,26 @@ namespace basara::boss_mod
             ACTION_EVENT = 47u
         };
 
-        // Verified cPl / cEnemyHuman struct field offsets.
+        // Verified cPl / cEnemyHuman struct field offsets (SLPM_668.48).
+        // NOTE: cObj + 0x14 is rotY; cObj + 0x240..0x24C is model RGBA color tint (NEVER write yaw to +0x244!).
         enum Player_Offset : uint32_t
         {
+            OFF_ROT_Y = 0x014u,
             OFF_MOT_PACK = 0x1C8u,
             OFF_SEQ_PACK = 0x1CCu,
             OFF_POS_X = 0x230u,
             OFF_POS_Y = 0x234u,
             OFF_POS_Z = 0x238u,
-            OFF_ROT_Y = 0x244u,
             OFF_RNO1 = 0x4E5u,
             OFF_RNO2 = 0x4E6u,
             OFF_FLAGS_4F0 = 0x4F0u,
             OFF_HP = 0x4F8u,
             OFF_TEAM_500 = 0x500u,
+            OFF_VOICE_PL_ID_544 = 0x544u,
             OFF_HP_MAX = 0x564u,
             OFF_POISE_TIMER = 0x670u,
             OFF_UNTARGETABLE_69B = 0x69Bu,
+            OFF_HEIGHT_6BC = 0x6BCu,
             OFF_HIT_FLAG_6D0 = 0x6D0u,
             OFF_GROUP_INFO_PTR = 0x704u,
             OFF_ENEMY_FLAGS_798 = 0x798u,
@@ -211,15 +214,24 @@ namespace basara::boss_mod
         constexpr uint16_t PL_ID_MOTONARI = 24u;
 
         // Lock-On geometry and feel tuning constants.
+        // Basara 2 world scale is decimeters (10 units = 1 meter; human height at +0x6BC is 18.0f = 1.8m).
         constexpr float PI_F = 3.14159265358979323846f;
-        constexpr float LOCK_ON_ACQUIRE_RANGE = 2800.0f;
-        constexpr float LOCK_ON_LEASH_RANGE = 3400.0f;
-        constexpr float LOCK_ON_CHEST_Y_OFFSET = 95.0f;
-        constexpr float LOCK_ON_CAM_LERP = 0.18f;
-        constexpr float LOCK_ON_CAM_MAX_STEP = 0.14f;
+        constexpr float LOCK_ON_DEFAULT_HEIGHT = 18.0f;
+        constexpr float LOCK_ON_CHEST_HEIGHT_FRAC = 0.56f;
+        constexpr float LOCK_ON_HEAD_HEIGHT_FRAC = 1.18f;
+        constexpr float LOCK_ON_ACQUIRE_RANGE = 220.0f;       // ~22m active combat zone
+        constexpr float LOCK_ON_BOSS_ONSCREEN_RANGE = 300.0f; // ~30m extended range ONLY for on-screen Bosses
+        constexpr float LOCK_ON_CYCLE_RANGE = 250.0f;         // ~25m D-Pad Left/Right target cycling pool
+        constexpr float LOCK_ON_LEASH_RANGE = 380.0f;         // ~38m leash before auto-reacquire/release
+        constexpr float LOCK_ON_CLOSE_MELEE_RANGE = 110.0f;   // ~11m close brawl radius (always eligible)
+        constexpr float LOCK_ON_CAM_LERP = 0.16f;
+        constexpr float LOCK_ON_CAM_MAX_STEP = 0.10f;
+        constexpr float LOCK_ON_CAM_DEADZONE = 0.008f;
         constexpr int LOCK_ON_RSTICK_THRESHOLD = 52;
         constexpr int LOCK_ON_RSTICK_BREAK_FRAMES = 14;
         constexpr uint32_t LOCK_ON_MAX_ENEMY_WALK = 256u;
+        constexpr uint16_t RAW_PAD_DPAD_LEFT = 0x8000u;
+        constexpr uint16_t RAW_PAD_DPAD_RIGHT = 0x2000u;
 
         // Verified Capcom red-HP threshold (cPl::ck_Moribund @ 0x001FB9A8: HP <= 5000).
         constexpr int32_t RED_HP_THRESHOLD = 5000;
@@ -313,9 +325,13 @@ namespace basara::boss_mod
             int rstick_hold_frames = 0;
             uint32_t switch_seq = 0u;
             uint64_t frame_counter = 0u;
+            uint64_t last_steer_frame = UINT64_MAX;
             bool yaw_calibrated = false;
             float yaw_sign = 1.0f;
             float yaw_offset = 0.0f;
+            bool smooth_yaw_init = false;
+            float smooth_yaw = 0.0f;
+            uint16_t prev_raw_pad_held = 0u;
         };
 
         struct Lock_On_Candidate
@@ -630,7 +646,33 @@ namespace basara::boss_mod
             g_lock_on.target_enemy = 0u;
             g_lock_on.target_tier = TARGET_TIER_SOLDIER;
             g_lock_on.rstick_hold_frames = 0;
+            g_lock_on.smooth_yaw_init = false;
+            g_lock_on.last_steer_frame = UINT64_MAX;
             g_lock_on_hud = Lock_On_Hud_State{};
+        }
+
+        inline float get_enemy_height(const uint8_t *rdram, uint32_t enemy_addr)
+        {
+            const float h = read_f32(rdram, enemy_addr + OFF_HEIGHT_6BC);
+            if (std::isfinite(h) && h >= 6.0f && h <= 80.0f)
+                return h;
+            return LOCK_ON_DEFAULT_HEIGHT;
+        }
+
+        inline uint16_t get_enemy_boss_pl_id(const uint8_t *rdram, uint32_t enemy_addr, uint8_t tier)
+        {
+            if (tier != TARGET_TIER_BOSS)
+                return 0xFFFFu;
+
+            const uint16_t pid_a36 = read_u16(rdram, enemy_addr + OFF_PL_ID);
+            if (pid_a36 < 32u)
+                return pid_a36;
+
+            const uint32_t pid_544 = read_u32(rdram, enemy_addr + OFF_VOICE_PL_ID_544);
+            if (pid_544 < 32u)
+                return static_cast<uint16_t>(pid_544);
+
+            return 0xFFFFu;
         }
 
         uint8_t classify_enemy_tier(const uint8_t *rdram, uint32_t enemy_addr)
@@ -765,8 +807,9 @@ namespace basara::boss_mod
                 float dist = 0.0f;
                 if (is_valid_lock_target(rdram, pl_addr, enemy_addr, max_range, dist))
                 {
+                    const float h = get_enemy_height(rdram, enemy_addr);
                     const float ex = read_f32(rdram, enemy_addr + OFF_POS_X);
-                    const float ey = read_f32(rdram, enemy_addr + OFF_POS_Y) + LOCK_ON_CHEST_Y_OFFSET;
+                    const float ey = read_f32(rdram, enemy_addr + OFF_POS_Y) + h * LOCK_ON_CHEST_HEIGHT_FRAC;
                     const float ez = read_f32(rdram, enemy_addr + OFF_POS_Z);
 
                     float sx = 0.5f;
@@ -774,7 +817,7 @@ namespace basara::boss_mod
                     const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
                     const bool on_screen = in_front && (sx >= 0.02f && sx <= 0.98f && sy >= 0.02f && sy <= 0.98f);
 
-                    // Left-to-right horizontal ordering key relative to camera forward vector (handles off-screen cleanly).
+                    // Monotonic left-to-right horizontal angle relative to camera forward vector.
                     const float to_x = ex - eye_x;
                     const float to_z = ez - eye_z;
                     const float cross_y = fwd_z * to_x - fwd_x * to_z;
@@ -787,7 +830,7 @@ namespace basara::boss_mod
                     cand.dist = dist;
                     cand.sx_norm = sx;
                     cand.sy_norm = sy;
-                    cand.sort_key = on_screen ? (sx - 0.5f) : (rel_angle * 2.0f);
+                    cand.sort_key = rel_angle;
                     cand.on_screen = on_screen;
                     out.push_back(cand);
                 }
@@ -798,28 +841,65 @@ namespace basara::boss_mod
             }
         }
 
-        // Strict 3-tier priority target picker: Enemy Bosses (0) -> Officers (1) -> Normal Soldiers (2).
+        // Strict 3-tier priority target picker within active combat range:
+        // Enemy Bosses (0) -> Officers (1) -> Normal Soldiers (2).
+        // Strongly prefers visible on-screen or close-melee enemies so distant off-screen enemies
+        // behind walls never hijack lock-on from enemies you are actively fighting.
         bool pick_priority_lock_target(const std::vector<Lock_On_Candidate> &candidates,
                                        Lock_On_Candidate &best_out)
         {
             if (candidates.empty())
                 return false;
 
-            uint8_t best_tier = TARGET_TIER_SOLDIER;
+            auto is_in_primary_zone = [](const Lock_On_Candidate &c) -> bool
+            {
+                if (c.on_screen)
+                {
+                    const float limit = (c.tier == TARGET_TIER_BOSS)
+                                            ? LOCK_ON_BOSS_ONSCREEN_RANGE
+                                            : LOCK_ON_ACQUIRE_RANGE;
+                    return c.dist <= limit;
+                }
+                return c.dist <= LOCK_ON_CLOSE_MELEE_RANGE;
+            };
+
+            bool has_primary = false;
             for (const Lock_On_Candidate &c : candidates)
             {
+                if (is_in_primary_zone(c))
+                {
+                    has_primary = true;
+                    break;
+                }
+            }
+
+            uint8_t best_tier = TARGET_TIER_SOLDIER;
+            bool any_eligible = false;
+            for (const Lock_On_Candidate &c : candidates)
+            {
+                if (has_primary && !is_in_primary_zone(c))
+                    continue;
+                if (!has_primary && c.dist > LOCK_ON_ACQUIRE_RANGE)
+                    continue;
+                any_eligible = true;
                 if (c.tier < best_tier)
                     best_tier = c.tier;
             }
+            if (!any_eligible)
+                return false;
 
             bool found = false;
             float best_score = 1e30f;
             for (const Lock_On_Candidate &c : candidates)
             {
+                if (has_primary && !is_in_primary_zone(c))
+                    continue;
+                if (!has_primary && c.dist > LOCK_ON_ACQUIRE_RANGE)
+                    continue;
                 if (c.tier != best_tier)
                     continue;
 
-                const float center_pen = c.on_screen ? (std::fabs(c.sx_norm - 0.5f) * 900.0f) : 1400.0f;
+                const float center_pen = c.on_screen ? (std::fabs(c.sx_norm - 0.5f) * 90.0f) : 140.0f;
                 const float score = c.dist + center_pen;
                 if (!found || score < best_score)
                 {
@@ -839,7 +919,7 @@ namespace basara::boss_mod
             const float lz = read_f32(rdram, cam_addr + CAM_OFF_LOOK_AT + 8u);
             const float fx = lx - eye_x;
             const float fz = lz - eye_z;
-            if ((fx * fx + fz * fz) < 4.0f)
+            if ((fx * fx + fz * fz) < 0.25f)
                 return ls.yaw_calibrated;
 
             const float cur_yaw = read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
@@ -2803,8 +2883,10 @@ namespace basara::boss_mod
         }
 
         // Hook 18: cPl::setPlPadData() @ 0x001EA9A0
-        // Handles Kingdom Hearts-style R2 Lock-On toggle, Right Stick hold break-out,
-        // D-Pad Left/Right target cycling (only while locked on), and combat facing alignment.
+        // Suppresses D-Pad Left/Right movement bits ONLY while locked on (leaving Left Stick & menus untouched),
+        // suppresses native R2 player bit while locked on, and gently aligns player rotY (+0x14) on attacks.
+        // R2 toggling, D-Pad cycling, and Right Stick break-out run in hook_camera_update_0x10bef0 so they
+        // never drop inputs during hitstop, combos, or skill animations.
         void hook_set_pl_pad_data_0x1ea9a0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_set_pl_pad_data)
@@ -2821,130 +2903,297 @@ namespace basara::boss_mod
             if (ctx->pc != orig_ra || !is_human_player(rdram, pl_addr))
                 return;
 
-            // Only bind Lock-On controls to Player 1 (pad 0) to keep camera ownership clean.
             const uint8_t pad_no = read_u8(rdram, pl_addr + OFF_PAD_NO);
-            if (pad_no != 0u)
+            if (pad_no != 0u || !g_lock_on_enabled.load(std::memory_order_relaxed))
                 return;
+
+            Lock_On_State snap{};
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                snap = g_lock_on;
+            }
+            if (!snap.active)
+                return;
+
+            uint32_t pad_held = read_u32(rdram, pl_addr + OFF_PAD_HELD);
+            uint32_t pad_trig = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
+            const uint16_t raw_held = read_u16(rdram, ADDR_RAW_PAD_P1 + 0u);
+            bool pad_modified = false;
+
+            // Keep native R2 camera bit suppressed while locked on (L1 = 0x0004 is never touched).
+            if ((raw_held & RAW_PAD_R2_BIT) != 0u &&
+                ((pad_held & PAD_MASK_R2_CAM) != 0u || (pad_trig & PAD_MASK_R2_CAM) != 0u))
+            {
+                pad_held &= ~PAD_MASK_R2_CAM;
+                pad_trig &= ~PAD_MASK_R2_CAM;
+                pad_modified = true;
+            }
+
+            // Suppress D-Pad Left/Right movement bits ONLY when Left Stick is not actively pushing that direction.
+            const uint32_t joy_ptr = read_u32(rdram, pl_addr + OFF_JOY_WORK_PTR);
+            const int8_t joy_lx = is_valid_guest_ptr(joy_ptr, 0x50u) ? read_s8(rdram, joy_ptr + OFF_JOY_LX) : 0;
+            if ((raw_held & RAW_PAD_DPAD_LEFT) != 0u && joy_lx >= -100)
+            {
+                pad_held &= ~PAD_MASK_DPAD_LEFT;
+                pad_trig &= ~PAD_MASK_DPAD_LEFT;
+                pad_modified = true;
+            }
+            if ((raw_held & RAW_PAD_DPAD_RIGHT) != 0u && joy_lx <= 100)
+            {
+                pad_held &= ~PAD_MASK_DPAD_RIGHT;
+                pad_trig &= ~PAD_MASK_DPAD_RIGHT;
+                pad_modified = true;
+            }
+            if (pad_modified)
+            {
+                write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
+                write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig);
+            }
+
+            // Gently align true player yaw (cPl + 0x14, NEVER +0x244 color!) toward locked target on attacks.
+            float dist_chk = 0.0f;
+            if ((pad_trig & PAD_MASK_ATTACK_TRIG) != 0u &&
+                snap.yaw_calibrated &&
+                !is_player_dead(rdram, pl_addr) &&
+                read_u8(rdram, pl_addr + OFF_RNO1) != ACTION_EVENT &&
+                is_valid_lock_target(rdram, pl_addr, snap.target_enemy, LOCK_ON_LEASH_RANGE, dist_chk))
+            {
+                const float dx = read_f32(rdram, snap.target_enemy + OFF_POS_X) - read_f32(rdram, pl_addr + OFF_POS_X);
+                const float dz = read_f32(rdram, snap.target_enemy + OFF_POS_Z) - read_f32(rdram, pl_addr + OFF_POS_Z);
+                if ((dx * dx + dz * dz) > 0.25f)
+                    write_f32(rdram, pl_addr + OFF_ROT_Y, compute_desired_yaw(snap, dx, dz));
+            }
+        }
+
+        // Hook 19: cCamera normal move @ 0x0010AC90
+        // Prevents native R2 camera-recenter (cam + 0x6EC -> cam + 0xC98) and pre-seeds smooth_yaw
+        // so NormalMove does not tug-of-war against Lock-On steering.
+        void hook_camera_normal_move_0x10ac90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
+                is_valid_guest_ptr(cam_addr, 0xD00u) &&
+                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK))
+            {
+                Lock_On_State snap{};
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    snap = g_lock_on;
+                }
+
+                bool cancel_recenter = snap.active;
+                if (!cancel_recenter &&
+                    read_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ) == 1u &&
+                    (read_u16(rdram, ADDR_RAW_PAD_P1 + 4u) & RAW_PAD_R2_BIT) != 0u)
+                {
+                    const uint32_t owner_pl = read_u32(rdram, cam_addr + CAM_OFF_OWNER_PL);
+                    if (is_human_player(rdram, owner_pl) && !is_player_dead(rdram, owner_pl))
+                    {
+                        std::vector<Lock_On_Candidate> cands;
+                        collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_BOSS_ONSCREEN_RANGE, cands);
+                        Lock_On_Candidate dummy{};
+                        cancel_recenter = pick_priority_lock_target(cands, dummy);
+                    }
+                }
+
+                if (cancel_recenter)
+                {
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
+                }
+
+                if (snap.active && snap.smooth_yaw_init && std::isfinite(snap.smooth_yaw))
+                    write_f32(rdram, cam_addr + CAM_OFF_ROT_Y, snap.smooth_yaw);
+            }
+
+            if (g_orig_camera_normal_move)
+                g_orig_camera_normal_move(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 20: cCamera::Set_ViewPosition() @ 0x0010BFF8
+        // Advances our dedicated smooth_yaw toward the locked enemy and writes cam + 0xB14 cleanly
+        // (eliminating all auto-follow tug-of-war stagger), right before 0x0010CBAC computes camera eye pos.
+        void hook_camera_set_view_pos_0x10bff8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
+                is_valid_guest_ptr(cam_addr, 0xD00u) &&
+                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK) &&
+                read_u32(rdram, cam_addr + CAM_OFF_MODE_C5C) == 0u)
+            {
+                Lock_On_State snap{};
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    if (!g_lock_on.yaw_calibrated)
+                        calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
+                    snap = g_lock_on;
+                }
+
+                float dist = 0.0f;
+                if (snap.active &&
+                    snap.yaw_calibrated &&
+                    is_human_player(rdram, snap.owner_pl) &&
+                    is_valid_lock_target(rdram, snap.owner_pl, snap.target_enemy, LOCK_ON_LEASH_RANGE, dist))
+                {
+                    const float px = read_f32(rdram, snap.owner_pl + OFF_POS_X);
+                    const float pz = read_f32(rdram, snap.owner_pl + OFF_POS_Z);
+                    const float ex = read_f32(rdram, snap.target_enemy + OFF_POS_X);
+                    const float ez = read_f32(rdram, snap.target_enemy + OFF_POS_Z);
+                    const float dx = ex - px;
+                    const float dz = ez - pz;
+
+                    float base_yaw = snap.smooth_yaw_init
+                                         ? snap.smooth_yaw
+                                         : read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
+                    if (!std::isfinite(base_yaw))
+                        base_yaw = 0.0f;
+
+                    float next_yaw = base_yaw;
+                    const bool should_step = (!snap.smooth_yaw_init) || (snap.last_steer_frame != snap.frame_counter);
+                    if (should_step && (dx * dx + dz * dz) > 0.25f)
+                    {
+                        const float desired_yaw = compute_desired_yaw(snap, dx, dz);
+                        if (std::isfinite(desired_yaw))
+                        {
+                            const float diff = wrap_angle_pi(desired_yaw - base_yaw);
+                            if (std::fabs(diff) > LOCK_ON_CAM_DEADZONE)
+                            {
+                                const float step = std::clamp(diff * LOCK_ON_CAM_LERP,
+                                                              -LOCK_ON_CAM_MAX_STEP,
+                                                              LOCK_ON_CAM_MAX_STEP);
+                                next_yaw = wrap_angle_pi(base_yaw + step);
+                            }
+                        }
+                    }
+
+                    write_f32(rdram, cam_addr + CAM_OFF_ROT_Y, next_yaw);
+                    if (should_step)
+                    {
+                        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                        if (g_lock_on.active)
+                        {
+                            g_lock_on.smooth_yaw = next_yaw;
+                            g_lock_on.smooth_yaw_init = true;
+                            g_lock_on.last_steer_frame = g_lock_on.frame_counter;
+                        }
+                    }
+                }
+            }
+
+            if (g_orig_camera_set_view_pos)
+                g_orig_camera_set_view_pos(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 21: cCamera::update() @ 0x0010BEF0
+        // Runs EVERY battle frame (even during hitstop/combos): handles R2 Lock-On toggle, D-Pad Left/Right
+        // target cycling, Right Stick hold break-out, Boss -> Officer -> Soldier auto-reacquire,
+        // accurate torso & overhead chevron 3D->2D projection, and HUD state publishing.
+        void hook_camera_update_0x10bef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_camera_update)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+
+            g_orig_camera_update(rdram, ctx, runtime);
+
+            if (ctx->pc != orig_ra || !is_valid_guest_ptr(cam_addr, 0xD00u))
+                return;
+            if ((cam_addr & PS2_RAM_MASK) != (get_active_camera_addr(rdram) & PS2_RAM_MASK))
+                return;
+
+            const uint16_t raw_held = read_u16(rdram, ADDR_RAW_PAD_P1 + 0u);
+            uint16_t prev_held = 0u;
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                prev_held = g_lock_on.prev_raw_pad_held;
+                g_lock_on.prev_raw_pad_held = raw_held;
+            }
+            const uint16_t raw_edge = static_cast<uint16_t>(raw_held & static_cast<uint16_t>(~prev_held));
 
             if (!g_lock_on_enabled.load(std::memory_order_relaxed))
             {
                 std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                if (g_lock_on.active)
+                if (g_lock_on.active || g_lock_on_hud.active)
                 {
                     g_lock_on.active = false;
                     g_lock_on.target_enemy = 0u;
-                    g_lock_on.rstick_hold_frames = 0;
+                    g_lock_on.smooth_yaw_init = false;
                     g_lock_on_hud = Lock_On_Hud_State{};
                 }
                 return;
             }
 
-            const uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
-            if (is_player_dead(rdram, pl_addr) || cur_rno1 == ACTION_EVENT)
+            const uint32_t owner_pl = read_u32(rdram, cam_addr + CAM_OFF_OWNER_PL);
+            if (!is_human_player(rdram, owner_pl) ||
+                is_player_dead(rdram, owner_pl) ||
+                read_u8(rdram, owner_pl + OFF_RNO1) == ACTION_EVENT)
             {
                 reset_lock_on_state();
                 return;
             }
 
-            uint32_t pad_held = read_u32(rdram, pl_addr + OFF_PAD_HELD);
-            uint32_t pad_trig = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
-
-            // Detect physical R2 press via raw P1 pad trigger (0x00543970 + 0x04, bit 0x0002 = SCE_PADr2),
-            // never touching L1 (0x0004, Change Unique Skill).
-            const uint16_t raw_p1_trig = read_u16(rdram, ADDR_RAW_PAD_P1 + 4u);
-            const uint16_t raw_p1_held = read_u16(rdram, ADDR_RAW_PAD_P1 + 0u);
-            const bool r2_pressed = (raw_p1_trig & RAW_PAD_R2_BIT) != 0u;
-            const bool r2_held = (raw_p1_held & RAW_PAD_R2_BIT) != 0u;
-
-            const uint32_t cam_addr = get_active_camera_addr(rdram);
-
-            // Toggle Lock-On on R2 press.
-            if (r2_pressed)
+            Lock_On_State snap{};
             {
-                bool was_active = false;
-                {
-                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                    was_active = g_lock_on.active;
-                }
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                if (!g_lock_on.yaw_calibrated)
+                    calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
+                snap = g_lock_on;
+            }
 
-                if (was_active)
+            // 1. Reliable per-frame R2 toggle (never dropped by hitstop/skills).
+            if ((raw_edge & RAW_PAD_R2_BIT) != 0u)
+            {
+                if (snap.active)
                 {
                     reset_lock_on_state();
-                    if (is_valid_guest_ptr(cam_addr, 0xD00u))
-                    {
-                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
-                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
-                    }
-                    if ((pad_held & PAD_MASK_R2_CAM) != 0u || (pad_trig & PAD_MASK_R2_CAM) != 0u)
-                    {
-                        write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held & ~PAD_MASK_R2_CAM);
-                        write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig & ~PAD_MASK_R2_CAM);
-                    }
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
                     return;
                 }
 
                 std::vector<Lock_On_Candidate> cands;
-                collect_lock_candidates(rdram, pl_addr, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_BOSS_ONSCREEN_RANGE, cands);
                 Lock_On_Candidate best{};
                 if (pick_priority_lock_target(cands, best))
                 {
-                    if (is_valid_guest_ptr(cam_addr, 0xD00u))
-                    {
-                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
-                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
-                    }
-                    if ((pad_held & PAD_MASK_R2_CAM) != 0u || (pad_trig & PAD_MASK_R2_CAM) != 0u)
-                    {
-                        write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held & ~PAD_MASK_R2_CAM);
-                        write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig & ~PAD_MASK_R2_CAM);
-                    }
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
 
+                    const float start_yaw = read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
                     std::lock_guard<std::mutex> lock(g_lock_on_mutex);
                     g_lock_on.active = true;
-                    g_lock_on.owner_pl = pl_addr & PS2_RAM_MASK;
+                    g_lock_on.owner_pl = owner_pl & PS2_RAM_MASK;
                     g_lock_on.target_enemy = best.enemy_addr;
                     g_lock_on.target_tier = best.tier;
                     g_lock_on.rstick_hold_frames = 0;
+                    g_lock_on.smooth_yaw = std::isfinite(start_yaw) ? start_yaw : 0.0f;
+                    g_lock_on.smooth_yaw_init = true;
+                    g_lock_on.last_steer_frame = UINT64_MAX;
                     ++g_lock_on.switch_seq;
-                }
-                return;
-            }
-
-            if (r2_held)
-            {
-                bool locked_now = false;
-                {
-                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                    locked_now = g_lock_on.active;
-                }
-                if (locked_now && (pad_held & PAD_MASK_R2_CAM) != 0u)
-                {
-                    pad_held &= ~PAD_MASK_R2_CAM;
-                    write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
+                    snap = g_lock_on;
                 }
             }
 
-            bool lock_active = false;
-            uint32_t cur_target = 0u;
-            {
-                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                lock_active = g_lock_on.active;
-                cur_target = g_lock_on.target_enemy;
-            }
-            if (!lock_active)
+            if (!snap.active)
                 return;
 
-            // Right Stick hold break-out (~0.23s continuous hold releases Lock-On smoothly).
-            const uint32_t joy_ptr = read_u32(rdram, pl_addr + OFF_JOY_WORK_PTR);
-            int8_t joy_lx = 0;
+            // 2. Right Stick continuous hold break-out (~0.23s hold breaks Lock-On smoothly).
+            const uint32_t joy_ptr = read_u32(rdram, owner_pl + OFF_JOY_WORK_PTR);
             if (is_valid_guest_ptr(joy_ptr, 0x50u))
             {
-                joy_lx = read_s8(rdram, joy_ptr + OFF_JOY_LX);
                 const int rx = static_cast<int>(read_s8(rdram, joy_ptr + OFF_JOY_RX));
                 const int ry = static_cast<int>(read_s8(rdram, joy_ptr + OFF_JOY_RY));
                 const bool rstick_pushed = (std::abs(rx) >= LOCK_ON_RSTICK_THRESHOLD) ||
                                            (std::abs(ry) >= LOCK_ON_RSTICK_THRESHOLD);
-
                 bool break_out = false;
                 {
                     std::lock_guard<std::mutex> lock(g_lock_on_mutex);
@@ -2966,267 +3215,73 @@ namespace basara::boss_mod
                 }
             }
 
-            // D-Pad Left / Right target cycling ONLY while locked on (uses engine cPadCheck to separate from Left Stick).
-            if (g_fn_check_pad)
-            {
-                const bool dpad_left_trig = call_guest_helper_ret(rdram, ctx, runtime,
-                                                                  g_fn_check_pad, ADDR_CHECK_PAD,
-                                                                  ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_LEFT, 0u, pad_no) != 0u;
-                const bool dpad_right_trig = call_guest_helper_ret(rdram, ctx, runtime,
-                                                                   g_fn_check_pad, ADDR_CHECK_PAD,
-                                                                   ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_RIGHT, 0u, pad_no) != 0u;
-                const bool dpad_left_held = call_guest_helper_ret(rdram, ctx, runtime,
-                                                                  g_fn_check_pad, ADDR_CHECK_PAD,
-                                                                  ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_LEFT, 1u, pad_no) != 0u;
-                const bool dpad_right_held = call_guest_helper_ret(rdram, ctx, runtime,
-                                                                   g_fn_check_pad, ADDR_CHECK_PAD,
-                                                                   ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_RIGHT, 1u, pad_no) != 0u;
-
-                // Suppress D-Pad horizontal movement bits only if Left Stick is not actively pushing that direction.
-                bool pad_modified = false;
-                if (dpad_left_held && joy_lx >= -100)
-                {
-                    pad_held &= ~PAD_MASK_DPAD_LEFT;
-                    pad_trig &= ~PAD_MASK_DPAD_LEFT;
-                    pad_modified = true;
-                }
-                if (dpad_right_held && joy_lx <= 100)
-                {
-                    pad_held &= ~PAD_MASK_DPAD_RIGHT;
-                    pad_trig &= ~PAD_MASK_DPAD_RIGHT;
-                    pad_modified = true;
-                }
-                if (pad_modified)
-                {
-                    write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
-                    write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig);
-                }
-
-                const int cycle_dir = dpad_right_trig ? 1 : (dpad_left_trig ? -1 : 0);
-                if (cycle_dir != 0)
-                {
-                    std::vector<Lock_On_Candidate> cands;
-                    collect_lock_candidates(rdram, pl_addr, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
-                    if (!cands.empty())
-                    {
-                        std::sort(cands.begin(), cands.end(),
-                                  [](const Lock_On_Candidate &a, const Lock_On_Candidate &b)
-                                  {
-                                      if (a.sort_key != b.sort_key)
-                                          return a.sort_key < b.sort_key;
-                                      return a.enemy_addr < b.enemy_addr;
-                                  });
-
-                        size_t cur_idx = cands.size();
-                        for (size_t i = 0u; i < cands.size(); ++i)
-                        {
-                            if ((cands[i].enemy_addr & PS2_RAM_MASK) == (cur_target & PS2_RAM_MASK))
-                            {
-                                cur_idx = i;
-                                break;
-                            }
-                        }
-
-                        size_t next_idx = 0u;
-                        if (cur_idx < cands.size())
-                        {
-                            const int n = static_cast<int>(cands.size());
-                            next_idx = static_cast<size_t>((static_cast<int>(cur_idx) + cycle_dir + n) % n);
-                        }
-                        else
-                        {
-                            next_idx = (cycle_dir > 0) ? 0u : (cands.size() - 1u);
-                        }
-
-                        const Lock_On_Candidate &picked = cands[next_idx];
-                        cur_target = picked.enemy_addr;
-                        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                        if (g_lock_on.active)
-                        {
-                            g_lock_on.target_enemy = picked.enemy_addr;
-                            g_lock_on.target_tier = picked.tier;
-                            ++g_lock_on.switch_seq;
-                        }
-                    }
-                }
-            }
-
-            // Gently align player combat facing toward locked target on attack / skill / Basara button press.
-            float dist_chk = 0.0f;
-            if ((pad_trig & PAD_MASK_ATTACK_TRIG) != 0u &&
-                is_valid_lock_target(rdram, pl_addr, cur_target, LOCK_ON_LEASH_RANGE, dist_chk))
-            {
-                const float dx = read_f32(rdram, cur_target + OFF_POS_X) - read_f32(rdram, pl_addr + OFF_POS_X);
-                const float dz = read_f32(rdram, cur_target + OFF_POS_Z) - read_f32(rdram, pl_addr + OFF_POS_Z);
-                if ((dx * dx + dz * dz) > 4.0f)
-                {
-                    Lock_On_State snap{};
-                    {
-                        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                        snap = g_lock_on;
-                    }
-                    if (snap.yaw_calibrated)
-                        write_f32(rdram, pl_addr + OFF_ROT_Y, compute_desired_yaw(snap, dx, dz));
-                }
-            }
-        }
-
-        // Hook 19: cCamera normal move @ 0x0010AC90
-        // Prevents native R2 camera-recenter (cam + 0x6EC -> cam + 0xC98) from overriding Lock-On
-        // regardless of whether cCamera runs before or after cPl::setPlPadData on the R2 press frame.
-        void hook_camera_normal_move_0x10ac90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-        {
-            const uint32_t cam_addr = GPR_U32(ctx, 4);
-            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
-                is_valid_guest_ptr(cam_addr, 0xD00u) &&
-                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK))
-            {
-                bool locked = false;
-                {
-                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                    locked = g_lock_on.active;
-                }
-
-                bool cancel_recenter = locked;
-                if (!cancel_recenter &&
-                    read_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ) == 1u &&
-                    (read_u16(rdram, ADDR_RAW_PAD_P1 + 4u) & RAW_PAD_R2_BIT) != 0u)
-                {
-                    const uint32_t owner_pl = read_u32(rdram, cam_addr + CAM_OFF_OWNER_PL);
-                    if (is_human_player(rdram, owner_pl) && !is_player_dead(rdram, owner_pl))
-                    {
-                        std::vector<Lock_On_Candidate> cands;
-                        collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
-                        cancel_recenter = !cands.empty();
-                    }
-                }
-
-                if (cancel_recenter)
-                {
-                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
-                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
-                }
-            }
-
-            if (g_orig_camera_normal_move)
-                g_orig_camera_normal_move(rdram, ctx, runtime);
-            else
-                ctx->pc = GPR_U32(ctx, 31);
-        }
-
-        // Hook 20: cCamera::Set_ViewPosition() @ 0x0010BFF8
-        // Smoothly steers camera yaw (cam + 0xB14) toward the locked-on enemy right before the engine
-        // computes camera eye position at 0x0010CBAC (preserving native wall collision).
-        void hook_camera_set_view_pos_0x10bff8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-        {
-            const uint32_t cam_addr = GPR_U32(ctx, 4);
-            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
-                is_valid_guest_ptr(cam_addr, 0xD00u) &&
-                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK) &&
-                read_u32(rdram, cam_addr + CAM_OFF_MODE_C5C) == 0u)
-            {
-                Lock_On_State snap{};
-                {
-                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                    calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
-                    snap = g_lock_on;
-                }
-
-                float dist = 0.0f;
-                if (snap.active &&
-                    snap.yaw_calibrated &&
-                    is_human_player(rdram, snap.owner_pl) &&
-                    is_valid_lock_target(rdram, snap.owner_pl, snap.target_enemy, LOCK_ON_LEASH_RANGE, dist))
-                {
-                    const float px = read_f32(rdram, snap.owner_pl + OFF_POS_X);
-                    const float pz = read_f32(rdram, snap.owner_pl + OFF_POS_Z);
-                    const float ex = read_f32(rdram, snap.target_enemy + OFF_POS_X);
-                    const float ez = read_f32(rdram, snap.target_enemy + OFF_POS_Z);
-                    const float dx = ex - px;
-                    const float dz = ez - pz;
-
-                    if ((dx * dx + dz * dz) > 16.0f)
-                    {
-                        const float cur_yaw = read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
-                        const float desired_yaw = compute_desired_yaw(snap, dx, dz);
-                        if (std::isfinite(cur_yaw) && std::isfinite(desired_yaw))
-                        {
-                            const float diff = wrap_angle_pi(desired_yaw - cur_yaw);
-                            const float step = std::clamp(diff * LOCK_ON_CAM_LERP,
-                                                          -LOCK_ON_CAM_MAX_STEP,
-                                                          LOCK_ON_CAM_MAX_STEP);
-                            write_f32(rdram, cam_addr + CAM_OFF_ROT_Y, wrap_angle_pi(cur_yaw + step));
-                        }
-                    }
-                }
-            }
-
-            if (g_orig_camera_set_view_pos)
-                g_orig_camera_set_view_pos(rdram, ctx, runtime);
-            else
-                ctx->pc = GPR_U32(ctx, 31);
-        }
-
-        // Hook 20: cCamera::update() @ 0x0010BEF0
-        // Validates/auto-reacquires the locked-on enemy (Boss -> Officer -> Soldier priority),
-        // projects the target's 3D world chest position into normalized 2D screen space, and publishes HUD state.
-        void hook_camera_update_0x10bef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
-        {
-            if (!g_orig_camera_update)
-            {
-                ctx->pc = GPR_U32(ctx, 31);
-                return;
-            }
-
-            const uint32_t orig_ra = GPR_U32(ctx, 31);
-            const uint32_t cam_addr = GPR_U32(ctx, 4);
-
-            g_orig_camera_update(rdram, ctx, runtime);
-
-            if (ctx->pc != orig_ra || !is_valid_guest_ptr(cam_addr, 0xD00u))
-                return;
-            if ((cam_addr & PS2_RAM_MASK) != (get_active_camera_addr(rdram) & PS2_RAM_MASK))
-                return;
-
-            if (!g_lock_on_enabled.load(std::memory_order_relaxed))
-            {
-                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                if (g_lock_on.active || g_lock_on_hud.active)
-                {
-                    g_lock_on.active = false;
-                    g_lock_on.target_enemy = 0u;
-                    g_lock_on_hud = Lock_On_Hud_State{};
-                }
-                return;
-            }
-
-            Lock_On_State snap{};
-            {
-                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
-                calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
-                snap = g_lock_on;
-            }
-            if (!snap.active)
-                return;
-
-            if (!is_human_player(rdram, snap.owner_pl) ||
-                is_player_dead(rdram, snap.owner_pl) ||
-                read_u8(rdram, snap.owner_pl + OFF_RNO1) == ACTION_EVENT)
-            {
-                reset_lock_on_state();
-                return;
-            }
-
             uint32_t target = snap.target_enemy;
             uint8_t tier = snap.target_tier;
             uint32_t sw_seq = snap.switch_seq;
-            float dist = 0.0f;
 
-            // If target died, despawned, or left leash range, auto-reacquire by Boss -> Officer -> Soldier priority.
-            if (!is_valid_lock_target(rdram, snap.owner_pl, target, LOCK_ON_LEASH_RANGE, dist))
+            // 3. Reliable per-frame D-Pad Left / Right target cycling (monotonic camera-angle sort).
+            const int cycle_dir = ((raw_edge & RAW_PAD_DPAD_RIGHT) != 0u)
+                                      ? 1
+                                      : (((raw_edge & RAW_PAD_DPAD_LEFT) != 0u) ? -1 : 0);
+            if (cycle_dir != 0)
+            {
+                std::vector<Lock_On_Candidate> raw_cands;
+                collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_BOSS_ONSCREEN_RANGE, raw_cands);
+
+                std::vector<Lock_On_Candidate> pool;
+                pool.reserve(raw_cands.size());
+                for (const Lock_On_Candidate &c : raw_cands)
+                {
+                    if (c.dist <= LOCK_ON_CYCLE_RANGE || (c.on_screen && c.dist <= LOCK_ON_BOSS_ONSCREEN_RANGE) ||
+                        (c.enemy_addr & PS2_RAM_MASK) == (target & PS2_RAM_MASK))
+                    {
+                        pool.push_back(c);
+                    }
+                }
+
+                if (pool.size() >= 2u)
+                {
+                    std::sort(pool.begin(), pool.end(),
+                              [](const Lock_On_Candidate &a, const Lock_On_Candidate &b)
+                              {
+                                  if (a.sort_key != b.sort_key)
+                                      return a.sort_key < b.sort_key;
+                                  return a.enemy_addr < b.enemy_addr;
+                              });
+
+                    size_t cur_idx = pool.size();
+                    for (size_t i = 0u; i < pool.size(); ++i)
+                    {
+                        if ((pool[i].enemy_addr & PS2_RAM_MASK) == (target & PS2_RAM_MASK))
+                        {
+                            cur_idx = i;
+                            break;
+                        }
+                    }
+
+                    size_t next_idx = 0u;
+                    if (cur_idx < pool.size())
+                    {
+                        const int n = static_cast<int>(pool.size());
+                        next_idx = static_cast<size_t>((static_cast<int>(cur_idx) + cycle_dir + n) % n);
+                    }
+                    else
+                    {
+                        next_idx = (cycle_dir > 0) ? 0u : (pool.size() - 1u);
+                    }
+
+                    target = pool[next_idx].enemy_addr;
+                    tier = pool[next_idx].tier;
+                    ++sw_seq;
+                }
+            }
+
+            // 4. Validate target or auto-reacquire by Boss -> Officer -> Soldier priority within combat zone.
+            float dist = 0.0f;
+            if (!is_valid_lock_target(rdram, owner_pl, target, LOCK_ON_LEASH_RANGE, dist))
             {
                 std::vector<Lock_On_Candidate> cands;
-                collect_lock_candidates(rdram, snap.owner_pl, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_BOSS_ONSCREEN_RANGE, cands);
                 Lock_On_Candidate next_best{};
                 if (!pick_priority_lock_target(cands, next_best))
                 {
@@ -3243,23 +3298,34 @@ namespace basara::boss_mod
                 tier = classify_enemy_tier(rdram, target);
             }
 
+            // 5. Project actual torso height (+0x6BC * 0.56) and overhead chevron (+0x6BC * 1.18) to screen space.
+            const float h = get_enemy_height(rdram, target);
             const float ex = read_f32(rdram, target + OFF_POS_X);
-            const float ey = read_f32(rdram, target + OFF_POS_Y) + LOCK_ON_CHEST_Y_OFFSET;
+            const float ey_feet = read_f32(rdram, target + OFF_POS_Y);
             const float ez = read_f32(rdram, target + OFF_POS_Z);
 
             float sx = 0.5f;
             float sy = 0.5f;
-            const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
-            const bool on_screen = in_front && (sx >= -0.05f && sx <= 1.05f && sy >= -0.05f && sy <= 1.05f);
+            const bool chest_front = project_world_to_screen_norm(
+                rdram, cam_addr, ex, ey_feet + h * LOCK_ON_CHEST_HEIGHT_FRAC, ez, sx, sy);
+            const bool on_screen = chest_front && (sx >= -0.04f && sx <= 1.04f && sy >= -0.04f && sy <= 1.04f);
+
+            float hx = 0.5f;
+            float hy = 0.5f;
+            const bool head_front = project_world_to_screen_norm(
+                rdram, cam_addr, ex, ey_feet + h * LOCK_ON_HEAD_HEIGHT_FRAC, ez, hx, hy);
+            const bool head_on_screen = head_front && (hx >= -0.04f && hx <= 1.04f && hy >= -0.04f && hy <= 1.04f);
 
             const int32_t hp = read_s32(rdram, target + OFF_HP);
             const int32_t max_hp = std::max(1, read_s32(rdram, target + OFF_HP_MAX));
             const float hp_ratio = std::clamp(static_cast<float>(hp) / static_cast<float>(max_hp), 0.0f, 1.0f);
+            const uint16_t boss_pl_id = get_enemy_boss_pl_id(rdram, target, tier);
 
             std::lock_guard<std::mutex> lock(g_lock_on_mutex);
             if (!g_lock_on.active)
                 return;
 
+            g_lock_on.owner_pl = owner_pl & PS2_RAM_MASK;
             g_lock_on.target_enemy = target;
             g_lock_on.target_tier = tier;
             g_lock_on.switch_seq = sw_seq;
@@ -3267,10 +3333,16 @@ namespace basara::boss_mod
 
             g_lock_on_hud.active = true;
             g_lock_on_hud.on_screen = on_screen;
+            g_lock_on_hud.head_on_screen = head_on_screen;
             g_lock_on_hud.screen_x_norm = sx;
             g_lock_on_hud.screen_y_norm = sy;
+            g_lock_on_hud.head_x_norm = hx;
+            g_lock_on_hud.head_y_norm = hy;
             g_lock_on_hud.distance = dist;
             g_lock_on_hud.hp_ratio = hp_ratio;
+            g_lock_on_hud.hp_cur = std::max(0, hp);
+            g_lock_on_hud.hp_max = max_hp;
+            g_lock_on_hud.target_pl_id = boss_pl_id;
             g_lock_on_hud.target_tier = tier;
             g_lock_on_hud.switch_seq = sw_seq;
             g_lock_on_hud.update_frame = g_lock_on.frame_counter;

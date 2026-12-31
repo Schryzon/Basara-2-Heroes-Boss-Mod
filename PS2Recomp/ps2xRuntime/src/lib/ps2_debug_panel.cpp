@@ -4464,12 +4464,12 @@ namespace
             drawCardTitle(uiT("MODE LOCK-ON KAMERA (R2)", "CAMERA LOCK-ON MODE (R2)"));
 
             changed |= ImGui::Checkbox(
-                uiT("Aktifkan Lock-On Tombol R2 (Gaya Kingdom Hearts)###bm_lck",
-                    "Enable R2 Lock-On Mode (Kingdom Hearts Style)###bm_lck"),
+                uiT("Aktifkan Lock-On Kamera Tombol R2###bm_lck",
+                    "Enable R2 Camera Lock-On Mode###bm_lck"),
                 &cfg.lock_on_enabled);
             ImGui::Indent(24.0f);
-            drawMutedNote(uiT("Prioritas kunci otomatis: Boss Musuh terlebih dahulu -> Perwira/Kapten -> Prajurit biasa.",
-                              "Auto-target priority: Enemy Bosses first -> Officers/Captains -> Normal Soldiers."));
+            drawMutedNote(uiT("Prioritas kunci jarak dekat/terlihat: Boss Musuh -> Perwira/Kapten -> Prajurit. Menampilkan panel target, nama, bar HP, dan penanda di atas kepala musuh.",
+                              "Nearby/on-screen target priority: Enemy Bosses -> Officers/Captains -> Soldiers. Shows a top-right Sengoku target plate with name, live HP bar, torso reticle, and overhead marker."));
             drawMutedNote(uiT("Kontrol pertempuran: R2 = Kunci / Lepas  |  D-Pad Kiri/Kanan = Ganti target saat terkunci  |  Tahan Analog Kanan = Lepas kunci.",
                               "Battle controls: R2 = Toggle Lock-On  |  D-Pad Left/Right = Cycle enemies while locked on  |  Hold Right Stick = Break lock."));
             ImGui::Unindent(24.0f);
@@ -4608,8 +4608,8 @@ namespace
                                uiT("Pembuat Boss Mode Fork & Tampilan Menu:", "Boss Mode Fork Creator & Menu Redesign:"));
             ImGui::BulletText("Schryzon — https://github.com/Schryzon/Basara-2-Heroes-Boss-Mod");
             ImGui::Indent(16.0f);
-            drawMutedNote(uiT("Mod Boss Mode dengan 5 tingkat kesulitan (Easy, Normal, Hard, Extreme, Maximum), paritas form boss (War Dance & Six-Claws Guard), Lock-On kamera R2 gaya Kingdom Hearts, pose & suara charge boss asli serta suara kekalahan, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, dan desain ulang menu F1.",
-                              "Boss Mode Mod with 5 difficulties (Easy, Normal, Hard, Extreme, Maximum), Boss form-change parity (War Dance & Six-Claws Guard), Kingdom Hearts-style R2 Lock-On, authentic boss charge poses/voices and defeat voices, instant Unlock Everything, Free Battle prep fix, CPU performance boost, and redesigned F1 menu."));
+            drawMutedNote(uiT("Mod Boss Mode dengan 5 tingkat kesulitan (Easy, Normal, Hard, Extreme, Maximum), paritas form boss (War Dance & Six-Claws Guard), Lock-On kamera R2 dengan panel target Sengoku, pose & suara charge boss asli serta suara kekalahan, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, dan desain ulang menu F1.",
+                              "Boss Mode Mod with 5 difficulties (Easy, Normal, Hard, Extreme, Maximum), Boss form-change parity (War Dance & Six-Claws Guard), stylized R2 Camera Lock-On with Sengoku target plate, authentic boss charge poses/voices and defeat voices, instant Unlock Everything, Free Battle prep fix, CPU performance boost, and redesigned F1 menu."));
             if (ImGui::SmallButton(uiT("GitHub Sponsors Schryzon###about_ghs_schryzon", "Sponsor Schryzon on GitHub###about_ghs_schryzon")))
                 OpenURL("https://github.com/sponsors/Schryzon");
             ImGui::SameLine();

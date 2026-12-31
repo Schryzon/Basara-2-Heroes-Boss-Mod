@@ -19,10 +19,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **Boss NPC Form-Change Parity Tweaks (`F1 -> Boss Mode`):**
   - **Keep Form-Change Skills & Buffs Active on Hit:** Date Masamune's **War Dance (Six Claws)**, Oda Nobunaga's **Chaos Form**, and timed self-buffs for Akechi Mitsuhide, Mori Ranmaru, and Mori Motonari no longer cancel when hit or knocked back — staying active until their timer expires just like Boss NPCs (without interfering with Sasuke or Kasuga's Utsusemi counters).
   - **Allow Guarding in Masamune's Six Claws:** Removes the player-only guard lock during War Dance so Date Masamune can guard while wielding six swords, matching Boss NPC Masamune.
-- **Kingdom Hearts-Style `R2` Lock-On Mode (`F1 -> Boss Mode`):**
-  - Press **`R2`** in battle to toggle Lock-On ON/OFF with smooth camera tracking, attack facing alignment, and a classic blue **`LOCK ON!`** badge plus 3D-tracked rotating blue target reticle (accurately scaled across 4:3, 16:9, and 21:9).
-  - **Strict 3-Tier Auto-Target Priority:** Automatically locks onto **Enemy Bosses first** (if any are in range), followed by **Officers/Captains**, and then **Normal Soldiers**.
-  - **D-Pad Left / Right Target Cycling & Right-Stick Break-Out:** Tap **D-Pad Left/Right** while locked on to switch enemies horizontally on screen without disrupting Left Stick movement (menus and unlocked play unaffected), or **hold the Right Stick briefly** to break out of Lock-On smoothly.
+- **Stylized `R2` Camera Lock-On Mode (`F1 -> Boss Mode`):**
+  - Press **`R2`** in battle to toggle Lock-On ON/OFF with smooth anti-stagger camera tracking, attack facing alignment, a **top-right Sengoku target plate** (displaying target tier, Enemy Boss warlord name, and live beveled HP bar to the left of the minimap), a dead-center tier-colored blade torso reticle, and a bobbing overhead enemy pointer chevron (accurately calibrated to *Basara 2*'s world scale across 4:3, 16:9, and 21:9).
+  - **Combat-Zone 3-Tier Auto-Target Priority:** Automatically prioritizes nearby/on-screen **Enemy Bosses first**, followed by **Officers/Captains**, and then **Normal Soldiers**, preventing distant off-screen enemies from hijacking lock-on.
+  - **Reliable D-Pad Left / Right Target Cycling & Right-Stick Break-Out:** Tap **D-Pad Left/Right** while locked on to switch enemies smoothly left-to-right even during combos or hitstop (without disrupting Left Stick movement, `L1` skill switching, or menus), or **hold the Right Stick briefly** to break out of Lock-On smoothly.
 
 ### Fixed
 

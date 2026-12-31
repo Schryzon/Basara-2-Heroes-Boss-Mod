@@ -62,10 +62,16 @@ namespace basara::boss_mod
     {
         bool active = false;
         bool on_screen = false;
+        bool head_on_screen = false;
         float screen_x_norm = 0.5f;
         float screen_y_norm = 0.5f;
+        float head_x_norm = 0.5f;
+        float head_y_norm = 0.5f;
         float distance = 0.0f;
         float hp_ratio = 1.0f;
+        int32_t hp_cur = 0;
+        int32_t hp_max = 0;
+        uint16_t target_pl_id = 0xFFFFu;
         uint8_t target_tier = TARGET_TIER_SOLDIER;
         uint32_t switch_seq = 0u;
         uint64_t update_frame = 0u;

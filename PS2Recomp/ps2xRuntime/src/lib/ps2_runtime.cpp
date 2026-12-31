@@ -1,5 +1,5 @@
 // Modified 2026-12-30..2026-12-31 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
-// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay, renders Kingdom Hearts-style blue Lock-On HUD, and mixes force-loaded boss voices.
+// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay, renders the stylized top-right Sengoku Lock-On target plate/reticle/overhead marker, and mixes force-loaded boss voices.
 #include "ps2_runtime.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
@@ -4944,95 +4944,187 @@ void main()
                     const float snapElapsed = std::chrono::duration<float>(
                                                   std::chrono::steady_clock::now() - s_lockSnapT0)
                                                   .count();
-                    const float snapT = std::clamp(snapElapsed / 0.16f, 0.0f, 1.0f);
+                    const float snapT = std::clamp(snapElapsed / 0.14f, 0.0f, 1.0f);
                     const float easeOut = 1.0f - (1.0f - snapT) * (1.0f - snapT);
-                    const float snapScale = 1.85f - 0.85f * easeOut;
+                    const float snapScale = 1.75f - 0.75f * easeOut;
                     const float tSec = static_cast<float>(GetTime());
-                    const float pulse = 1.0f + 0.05f * std::sin(tSec * 7.5f);
+                    const float pulse = 1.0f + 0.04f * std::sin(tSec * 7.0f);
                     const float uiScale = std::clamp(dstRect.height / 448.0f, 0.75f, 2.5f);
+                    const bool idUi = basara::settings::uiIndonesian();
 
-                    // 1. Classic Kingdom Hearts Blue top-left "LOCK ON!" pill badge.
+                    // Tier-coded Sengoku Basara 2 blade palette (Crimson-Gold Boss / Amber Officer / Ice-Steel Soldier).
+                    Color accentCol{130, 214, 255, 255};
+                    Color trimCol{215, 236, 255, 240};
+                    Color glowCol{70, 165, 255, 95};
+                    const char *tierTag = idUi ? "PRAJURIT" : "SOLDIER";
+                    std::string targetName = idUi ? "Prajurit Musuh" : "Enemy Soldier";
+
+                    if (lockHud.target_tier == basara::boss_mod::TARGET_TIER_BOSS)
+                    {
+                        accentCol = Color{230, 56, 48, 255};
+                        trimCol = Color{243, 198, 119, 255};
+                        glowCol = Color{230, 56, 48, 110};
+                        tierTag = "BOSS";
+                        targetName = (lockHud.target_pl_id < 32u)
+                                         ? basara::subtitles::charName(lockHud.target_pl_id)
+                                         : (idUi ? "Boss Musuh" : "Enemy Warlord");
+                    }
+                    else if (lockHud.target_tier == basara::boss_mod::TARGET_TIER_OFFICER)
+                    {
+                        accentCol = Color{244, 174, 52, 255};
+                        trimCol = Color{255, 230, 162, 250};
+                        glowCol = Color{244, 174, 52, 100};
+                        tierTag = idUi ? "PERWIRA" : "OFFICER";
+                        targetName = idUi ? "Perwira Musuh" : "Enemy Officer";
+                    }
+
+                    // 1. Top-Right Stylized Sengoku Target Plate (positioned cleanly left of the top-right minimap).
                     const Font uiFnt = basara::text_overlay::getUiFontHost();
-                    const char *lockLabel = "LOCK ON!";
-                    const float badgeFontSize = std::round(19.0f * uiScale);
-                    const float badgeSpacing = 1.4f * uiScale;
-                    const float labelW = basara::text_overlay::measureLineWidth(uiFnt, lockLabel, badgeFontSize, badgeSpacing);
-                    const float capW = 16.0f * uiScale;
-                    const float pillW = labelW + capW * 2.0f + 22.0f * uiScale;
-                    const float pillH = badgeFontSize + 12.0f * uiScale;
-                    const float pillX = dstRect.x + 20.0f * uiScale;
-                    const float pillY = dstRect.y + (basara::sandbox::showHud() ? 52.0f : 18.0f) * uiScale;
+                    const float tagFontSize = std::round(11.5f * uiScale);
+                    const float nameFontSize = std::round(17.5f * uiScale);
+                    const float spTag = 1.1f * uiScale;
+                    const float spName = 0.5f * uiScale;
+                    const float nameW = basara::text_overlay::measureLineWidth(uiFnt, targetName.c_str(), nameFontSize, spName);
+                    const float slant = 12.0f * uiScale;
+                    const float plateBodyW = std::max(160.0f * uiScale, nameW + 34.0f * uiScale);
+                    const float plateH = 54.0f * uiScale;
 
-                    const Rectangle outerGlowRect{pillX - 2.0f * uiScale, pillY - 2.0f * uiScale,
-                                                  pillW + 4.0f * uiScale, pillH + 4.0f * uiScale};
-                    const Rectangle pillRect{pillX, pillY, pillW, pillH};
-                    DrawRectangleRounded(outerGlowRect, 0.85f, 12, Color{34, 96, 255, 85});
-                    DrawRectangleRounded(pillRect, 0.85f, 12, Color{7, 14, 38, 220});
-                    DrawRectangleRoundedLinesEx(pillRect, 0.85f, 12, std::max(1.5f, 2.2f * uiScale), Color{74, 152, 255, 245});
+                    // Keep clear of the top-right minimap (occupies rightmost ~18% of dstRect).
+                    const float plateRight = dstRect.x + dstRect.width * 0.805f;
+                    const float plateX = std::max(dstRect.x + 14.0f * uiScale, plateRight - (plateBodyW + slant));
+                    const float plateY = dstRect.y + 14.0f * uiScale;
 
-                    // Stylized side accent caps matching the KH1 pill frame.
-                    const float capThick = std::max(2.0f, 3.0f * uiScale);
-                    const float midY = pillY + pillH * 0.5f;
-                    DrawLineEx(Vector2{pillX + 6.0f * uiScale, midY}, Vector2{pillX + capW, midY},
-                               capThick, Color{110, 192, 255, 235});
-                    DrawLineEx(Vector2{pillX + pillW - capW, midY}, Vector2{pillX + pillW - 6.0f * uiScale, midY},
-                               capThick, Color{110, 192, 255, 235});
+                    // Always-CCW parallelogram (top edge shifted +sk right; valid for any positive bodyW).
+                    auto drawParallelogram = [](float x, float y, float bodyW, float h, float sk, Color col)
+                    {
+                        if (bodyW <= 0.5f || h <= 0.5f)
+                            return;
+                        const Vector2 tl{x + sk, y};
+                        const Vector2 tr{x + sk + bodyW, y};
+                        const Vector2 br{x + bodyW, y + h};
+                        const Vector2 bl{x, y + h};
+                        DrawTriangle(tl, bl, tr, col);
+                        DrawTriangle(tr, bl, br, col);
+                    };
 
-                    const float txtX = pillX + (pillW - labelW) * 0.5f;
-                    const float txtY = pillY + (pillH - badgeFontSize) * 0.5f;
-                    const Color badgeGlow{48, 124, 255, 190};
-                    const Color badgeFg{185, 228, 255, 255};
+                    // Drop shadow + dark Sengoku lacquer body + left crimson/gold slash strip.
+                    drawParallelogram(plateX + 3.0f * uiScale, plateY + 3.0f * uiScale, plateBodyW, plateH, slant, Color{0, 0, 0, 145});
+                    drawParallelogram(plateX, plateY, plateBodyW, plateH, slant, Color{11, 13, 20, 226});
+                    drawParallelogram(plateX, plateY, 6.5f * uiScale, plateH, slant, accentCol);
+
+                    // Sharp metallic gold/tier outline framing the slanted target plate.
+                    const Vector2 pTL{plateX + slant, plateY};
+                    const Vector2 pTR{plateX + slant + plateBodyW, plateY};
+                    const Vector2 pBR{plateX + plateBodyW, plateY + plateH};
+                    const Vector2 pBL{plateX, plateY + plateH};
+                    const float borderW = std::max(1.4f, 1.8f * uiScale);
+                    DrawLineEx(pTL, pTR, borderW, trimCol);
+                    DrawLineEx(pTR, pBR, borderW, Color{trimCol.r, trimCol.g, trimCol.b, 175});
+                    DrawLineEx(pBR, pBL, borderW, Color{accentCol.r, accentCol.g, accentCol.b, 220});
+                    DrawLineEx(pBL, pTL, borderW, accentCol);
+
+                    const float contentX = plateX + slant + 11.0f * uiScale;
+                    const float topRowY = plateY + 5.0f * uiScale;
+                    const char *lockCaption = "LOCK-ON";
+                    const float tierTagW = basara::text_overlay::measureLineWidth(uiFnt, tierTag, tagFontSize, spTag);
+
                     if (uiFnt.texture.id != 0)
                     {
-                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX + 1.5f * uiScale, txtY + 1.5f * uiScale},
-                                   badgeFontSize, badgeSpacing, Color{4, 10, 28, 235});
-                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX, txtY}, badgeFontSize, badgeSpacing, badgeGlow);
-                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX, txtY - 0.5f * uiScale}, badgeFontSize, badgeSpacing, badgeFg);
+                        DrawTextEx(uiFnt, lockCaption, Vector2{contentX, topRowY}, tagFontSize, spTag, Color{243, 198, 119, 235});
+                        const float badgeBodyW = tierTagW + 10.0f * uiScale;
+                        const float badgeSlant = 3.5f * uiScale;
+                        const float badgeX = plateX + slant + plateBodyW - badgeBodyW - badgeSlant - 8.0f * uiScale;
+                        drawParallelogram(badgeX, topRowY - 1.0f * uiScale,
+                                          badgeBodyW, tagFontSize + 2.0f * uiScale,
+                                          badgeSlant, Color{accentCol.r, accentCol.g, accentCol.b, 220});
+                        DrawTextEx(uiFnt, tierTag, Vector2{badgeX + badgeSlant + 4.5f * uiScale, topRowY},
+                                   tagFontSize, spTag, Color{12, 10, 14, 255});
+
+                        const float nameY = topRowY + tagFontSize + 2.5f * uiScale;
+                        DrawTextEx(uiFnt, targetName.c_str(), Vector2{contentX + 1.2f * uiScale, nameY + 1.2f * uiScale},
+                                   nameFontSize, spName, Color{0, 0, 0, 225});
+                        DrawTextEx(uiFnt, targetName.c_str(), Vector2{contentX, nameY},
+                                   nameFontSize, spName, Color{248, 245, 236, 255});
                     }
                     else
                     {
-                        const int ifs = static_cast<int>(badgeFontSize);
-                        DrawText(lockLabel, static_cast<int>(txtX + 1), static_cast<int>(txtY + 1), ifs, Color{4, 10, 28, 235});
-                        DrawText(lockLabel, static_cast<int>(txtX), static_cast<int>(txtY), ifs, badgeFg);
+                        DrawText(lockCaption, static_cast<int>(contentX), static_cast<int>(topRowY),
+                                 static_cast<int>(tagFontSize), trimCol);
+                        DrawText(targetName.c_str(), static_cast<int>(contentX),
+                                 static_cast<int>(topRowY + tagFontSize + 2.0f * uiScale),
+                                 static_cast<int>(nameFontSize), WHITE);
                     }
 
-                    // 2. Classic Kingdom Hearts Blue 3D-tracked target reticle.
+                    // Live Basara-style beveled Target HP bar along the bottom of the plate.
+                    const float barX = contentX - 3.0f * uiScale;
+                    const float barY = plateY + plateH - 11.0f * uiScale;
+                    const float barW = plateBodyW - slant - 16.0f * uiScale;
+                    const float barH = 6.0f * uiScale;
+                    drawParallelogram(barX, barY, barW, barH, 3.0f * uiScale, Color{26, 28, 36, 235});
+                    if (lockHud.hp_ratio > 0.005f)
+                    {
+                        const float fillW = std::max(2.0f * uiScale, barW * lockHud.hp_ratio);
+                        drawParallelogram(barX, barY, fillW, barH, 3.0f * uiScale, accentCol);
+                        drawParallelogram(barX + 1.5f * uiScale, barY, fillW, barH * 0.42f, 1.3f * uiScale,
+                                          Color{trimCol.r, trimCol.g, trimCol.b, 145});
+                    }
+
+                    // 2. Dead-Center Sengoku Blade-Bracket Torso Reticle (accurately projected onto enemy chest).
                     if (lockHud.on_screen)
                     {
                         const float rx = dstRect.x + lockHud.screen_x_norm * dstRect.width;
                         const float ry = dstRect.y + lockHud.screen_y_norm * dstRect.height;
                         const Vector2 center{rx, ry};
-                        const float distScale = std::clamp(720.0f / std::max(lockHud.distance, 240.0f), 0.72f, 1.32f);
+                        const float distScale = std::clamp(115.0f / std::max(lockHud.distance, 42.0f), 0.72f, 1.25f);
                         const float tierBoost = (lockHud.target_tier == basara::boss_mod::TARGET_TIER_BOSS) ? 1.18f : 1.0f;
-                        const float rBase = 21.0f * uiScale * distScale * tierBoost * snapScale * pulse;
+                        const float rBase = 17.5f * uiScale * distScale * tierBoost * snapScale * pulse;
+                        const float lineW = std::max(1.8f, 2.5f * uiScale * distScale);
+                        const float outlineW = lineW + 2.2f * uiScale;
 
-                        // Soft outer royal-blue glow halo.
-                        DrawRing(center, rBase * 0.65f, rBase * 1.48f, 0.0f, 360.0f, 36, Color{34, 102, 255, 72});
-                        // Dark contrast ring so bright blue/white pops cleanly on daylight and night stages.
-                        DrawRing(center, rBase * 0.50f, rBase * 0.92f, 0.0f, 360.0f, 36, Color{6, 14, 40, 175});
+                        // Soft radial glow + rotating inner Sengoku diamond.
+                        DrawRing(center, rBase * 0.25f, rBase * 1.15f, 0.0f, 360.0f, 28, glowCol);
+                        const float rotDeg = std::fmod(tSec * 58.0f, 360.0f);
+                        DrawPolyLinesEx(center, 4, rBase * 0.62f, rotDeg, outlineW, Color{6, 8, 14, 195});
+                        DrawPolyLinesEx(center, 4, rBase * 0.62f, rotDeg, lineW, trimCol);
 
-                        // Rotating segmented electric-blue outer ring (4 symmetrical arcs).
-                        const float rotDeg = std::fmod(tSec * 52.0f, 360.0f);
-                        for (int seg = 0; seg < 4; ++seg)
+                        // 4 sharp Sengoku corner L-brackets framing the enemy's chest.
+                        const float br = rBase * 1.08f;
+                        const float arm = rBase * 0.44f;
+                        const float sxDir[4] = {-1.0f, 1.0f, 1.0f, -1.0f};
+                        const float syDir[4] = {-1.0f, -1.0f, 1.0f, 1.0f};
+                        for (int c = 0; c < 4; ++c)
                         {
-                            const float a0 = rotDeg + static_cast<float>(seg) * 90.0f + 14.0f;
-                            const float a1 = a0 + 62.0f;
-                            DrawRing(center, rBase * 0.94f, rBase * 1.24f, a0, a1, 16, Color{66, 146, 255, 240});
+                            const Vector2 corner{rx + sxDir[c] * br, ry + syDir[c] * br};
+                            const Vector2 hEnd{corner.x - sxDir[c] * arm, corner.y};
+                            const Vector2 vEnd{corner.x, corner.y - syDir[c] * arm};
+                            DrawLineEx(corner, hEnd, outlineW, Color{6, 8, 14, 210});
+                            DrawLineEx(corner, vEnd, outlineW, Color{6, 8, 14, 210});
+                            DrawLineEx(corner, hEnd, lineW, accentCol);
+                            DrawLineEx(corner, vEnd, lineW, accentCol);
                         }
 
-                        // 4 cardinal glowing blue prongs (top, bottom, left, right) matching the KH1 reticle.
-                        const float prongThick = std::max(2.0f, 3.2f * uiScale * distScale);
-                        const float pIn = rBase * 1.16f;
-                        const float pOut = rBase * 1.54f;
-                        const Color prongCol{130, 206, 255, 250};
-                        DrawLineEx(Vector2{rx, ry - pIn}, Vector2{rx, ry - pOut}, prongThick, prongCol);
-                        DrawLineEx(Vector2{rx, ry + pIn}, Vector2{rx, ry + pOut}, prongThick, prongCol);
-                        DrawLineEx(Vector2{rx - pIn, ry}, Vector2{rx - pOut, ry}, prongThick, prongCol);
-                        DrawLineEx(Vector2{rx + pIn, ry}, Vector2{rx + pOut, ry}, prongThick, prongCol);
+                        // Crisp center target pip.
+                        DrawCircleV(center, std::max(2.2f, 3.2f * uiScale * distScale), Color{6, 8, 14, 220});
+                        DrawCircleV(center, std::max(1.5f, 2.2f * uiScale * distScale), WHITE);
+                    }
 
-                        // Crisp glowing white-ice inner lock ring.
-                        DrawRing(center, rBase * 0.58f, rBase * 0.84f, 0.0f, 360.0f, 32, Color{226, 246, 255, 250});
-                        DrawRing(center, rBase * 0.82f, rBase * 0.94f, 0.0f, 360.0f, 32, Color{84, 168, 255, 245});
+                    // 3. Overhead Enemy Pointer Chevron (immediately identifies the exact locked enemy in crowds).
+                    if (lockHud.head_on_screen)
+                    {
+                        const float bob = std::sin(tSec * 8.5f) * 2.5f * uiScale;
+                        const float hx = dstRect.x + lockHud.head_x_norm * dstRect.width;
+                        const float hy = dstRect.y + lockHud.head_y_norm * dstRect.height - 6.0f * uiScale + bob;
+                        const float cw = 7.5f * uiScale;
+                        const float ch = 8.0f * uiScale;
+                        const Vector2 tip{hx, hy};
+                        const Vector2 leftP{hx - cw, hy - ch};
+                        const Vector2 rightP{hx + cw, hy - ch};
+                        DrawTriangle(Vector2{leftP.x - 1.5f * uiScale, leftP.y - 1.2f * uiScale},
+                                     Vector2{tip.x, tip.y + 2.0f * uiScale},
+                                     Vector2{rightP.x + 1.5f * uiScale, rightP.y - 1.2f * uiScale},
+                                     Color{6, 8, 14, 220});
+                        DrawTriangle(leftP, tip, rightP, accentCol);
+                        DrawLineEx(leftP, rightP, std::max(1.4f, 1.8f * uiScale), trimCol);
                     }
                 }
             }
