@@ -8,6 +8,8 @@
 
 ![Boss Mode Lock-On Showcase](screenshots/06_boss_mode_lockon.jpg)
 
+*Screenshot captured using the full PS2 Indonesian translation patch by [DeZer04](https://github.com/DeZer04) ([sengoku-basara-2-heroes-id](https://github.com/DeZer04/sengoku-basara-2-heroes-id)).*
+
 > **Legal Notice / Pemberitahuan Legal**
 >
 > **EN:** **No copyrighted Capcom game files are included.** You must own a legal PlayStation 2 copy of *Sengoku Basara 2: Heroes* (Japan, `SLPM-66848`) and supply your own extracted game files. See [DISCLAIMER.md](DISCLAIMER.md).

@@ -25,6 +25,8 @@
 
 ## Special Thanks / Ucapan Terima Kasih
 
+- **DeZer04** ([GitHub](https://github.com/DeZer04) / [sengoku-basara-2-heroes-id](https://github.com/DeZer04/sengoku-basara-2-heroes-id)) — Creator of the free full PS2 Indonesian translation patch (*Sengoku Basara 2: Heroes*, `SLPM-66848`) featured in the README Boss Mode Lock-On showcase screenshot.
+  *(Pembuat patch terjemahan penuh Bahasa Indonesia versi PS2 untuk Sengoku Basara 2: Heroes (`SLPM-66848`) yang tampak pada tangkapan layar Boss Mode Lock-On di README.)*
 - **PCSX2 Team** — For extensive open-source PlayStation 2 hardware, graphics, audio, and compatibility research that helped guide accuracy.
   *(Untuk riset open-source perangkat keras, grafis, audio, dan kompatibilitas PlayStation 2 yang menjadi rujukan akurasi.)*
 - **Open-Source Library Authors:**
