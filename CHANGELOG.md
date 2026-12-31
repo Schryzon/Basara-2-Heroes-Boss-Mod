@@ -11,22 +11,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added & Improved
 
-- **5th Boss Mode Difficulty — `Maximum`:** Builds on **Extreme** (Basara Art locked, 1 Battle Drive stock from Basara Gauge only, Battle Drive drains Basara Gauge) with true Boss NPC mortality and resource pressure:
-  - **You can die during Battle Drive:** Removes Battle Drive's human-only 0-HP survival safeguard (while keeping equippable revive items functional).
-  - **Full Boss NPC incoming damage:** Removes the human-only `0.25x` incoming damage reduction during Battle Drive.
+- **5th Boss Mode Difficulty — `Maximum (True Boss)`:** Now the official **True Boss** difficulty, building on **Extreme** (Basara Art locked, 1 Battle Drive stock from Basara Gauge only, Battle Drive drains Basara Gauge) with true Boss NPC mortality and resource pressure:
+  - **You can die during Battle Drive:** Removes Battle Drive's player-only 0-HP survival safeguard (while keeping equippable revive items functional).
+  - **Full Boss NPC incoming damage:** Removes the player-only incoming damage reduction during Battle Drive.
   - **Basara Gauge frozen during Battle Drive:** Blocks attack hits, taking damage, and auto-fill from adding Basara Gauge while Battle Drive is active.
   - **50% HP auto-fill threshold:** Low-HP Basara Gauge auto-recovery begins at `<= 50%` HP (instead of `45%`) when Battle Drive is inactive, and accelerates further at Red HP.
 - **Boss NPC Form-Change Parity Tweaks (`F1 -> Boss Mode`):**
   - **Keep Form-Change Skills & Buffs Active on Hit:** Date Masamune's **War Dance (Six Claws)**, Oda Nobunaga's **Chaos Form**, and timed self-buffs for Akechi Mitsuhide, Mori Ranmaru, and Mori Motonari no longer cancel when hit or knocked back — staying active until their timer expires just like Boss NPCs (without interfering with Sasuke or Kasuga's Utsusemi counters).
   - **Allow Guarding in Masamune's Six Claws:** Removes the player-only guard lock during War Dance so Date Masamune can guard while wielding six swords, matching Boss NPC Masamune.
 - **Stylized `R2` Camera Lock-On Mode (`F1 -> Boss Mode`):**
-  - Press **`R2`** in battle to toggle Lock-On ON/OFF with smooth anti-stagger camera tracking, attack facing alignment, a **top-right Sengoku target plate** (displaying target tier, Enemy Boss warlord name, and live beveled HP bar to the left of the minimap), a dead-center tier-colored blade torso reticle, and a bobbing overhead enemy pointer chevron (accurately calibrated to *Basara 2*'s world scale across 4:3, 16:9, and 21:9).
-  - **Combat-Zone 3-Tier Auto-Target Priority:** Automatically prioritizes nearby/on-screen **Enemy Bosses first**, followed by **Officers/Captains**, and then **Normal Soldiers**, preventing distant off-screen enemies from hijacking lock-on.
-  - **Reliable D-Pad Left / Right Target Cycling & Right-Stick Break-Out:** Tap **D-Pad Left/Right** while locked on to switch enemies smoothly left-to-right even during combos or hitstop (without disrupting Left Stick movement, `L1` skill switching, or menus), or **hold the Right Stick briefly** to break out of Lock-On smoothly.
+  - Press **`R2`** in battle to toggle Lock-On ON/OFF with smooth anti-stagger camera tracking, attack facing alignment, a **top-right Sengoku target plate** (displaying target tier, Enemy Boss warlord name, and live beveled HP bar to the left of the minimap), a dead-center tier-colored torso reticle (**Crimson-Gold** for Bosses, **Amber-Gold** for Officers/Mini-Bosses, **Ice Blue** for Soldiers), and a bobbing overhead enemy pointer.
+  - **Combat-Zone 3-Tier Auto-Target Priority:** Automatically prioritizes nearby/visible **Enemy Bosses first**, followed by **Officers/Mini-Bosses**, and then **Normal Soldiers**, preventing distant off-screen enemies from hijacking lock-on.
+  - **Reliable D-Pad Left / Right Target Cycling & Right-Stick Break-Out:** Tap **D-Pad Left/Right** while locked on to switch enemies smoothly left-to-right even during combos (without disrupting Left Stick movement, `L1` skill switching, or menus), or **hold the Right Stick briefly** to unlock smoothly.
+- **Zero-Build Windows Portable Release & Player-Friendly Guides:** Added a ready-to-play copyright-free Windows x64 release package (`Basara2_BossMod_Windows_x64.zip`) so players do not need Visual Studio or build tools, and simplified all README and player guides.
 
 ### Fixed
 
-- **Player Defeat Voice Trigger:** Defeat voice lines now fire strictly when entering the character's death animation (`ACTION_DIE_PROC` / `ACTION_FLY_DIE_PROC`) instead of when HP merely touches `0`, preventing false triggers during survival or revival safeguards.
+- **Player Defeat Voice Trigger:** Defeat voice lines now fire strictly when entering the character's defeat animation instead of when HP merely touches `0`, preventing false triggers during survival or revival safeguards.
 
 ---
 
@@ -38,14 +39,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
   - **Easy:** Up to 3 Battle Drive stocks (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
   - **Normal (Default):** Max 1 Battle Drive stock (from kills or a full Basara Gauge); Basara Art and Battle Drive do not drain each other.
   - **Hard:** Max 1 Battle Drive stock (full Basara Gauge only — kills no longer grant Drive); using Basara Art or Battle Drive drains the other; Basara Gauge auto-refills at 45% HP or lower and accelerates further at Red HP.
-  - **Extreme (True Boss):** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs a Boss Charge-Up pose and battle cry without firing Basara Art; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
+  - **Extreme:** Max 1 Battle Drive stock (full Basara Gauge only); Basara Art is locked so pressing Circle performs a Boss Charge-Up pose and battle cry without firing Basara Art; using Battle Drive drains your Basara Gauge; auto-refill starts at 45% HP and speeds up at Red HP.
 - **In-Game `"Boss Mod by Schryzon"` Credit:** Displays directly below krixsan's in-game credit banner and `F1 -> Settings` footer whenever Boss Mode is active, including the active difficulty name.
 - **Cleaner Player-Friendly `F1` Menu, Docs & Support Links:** Simplified player-facing wording across the `Boss Mode` tab, `About & Credits`, and repository documentation (keeping technical counters hidden behind `Developer Mode`), updated repository links to `Schryzon/Basara-2-Heroes-Boss-Mod`, and added optional GitHub Sponsors and Ko-fi links alongside `krixsan`'s Trakteer.
 
 ### Fixed
 
-- **Authentic Boss Charge-Up & Defeat Voices on Every Stage:** Force-loads each character's real NPC boss charge-up battle cry (`Head Prog 22`, all 30 speaking fighters) on demand so every fighter shouts their genuine boss charge line on any stage, and plays their authentic boss defeat voice (`Head Prog 21`, 29 fighters) whenever the player is defeated.
-- **Battle CPU Performance Boost (`9/9` Hot Native Functions):** Replaced 9 frequently called particle, UI quad, GIF packet, and list routines with exact native C++ versions so the game no longer falls back to the slow MIPS interpreter during heavy crowds, while keeping Equipment Select (`cBriefing`) crash-free.
+- **Authentic Boss Charge-Up & Defeat Voices on Every Stage:** Plays every fighter's real enemy-boss charge-up battle cry (all 30 speaking fighters) on any stage, and plays their authentic defeat voice (29 fighters) whenever the player is defeated.
+- **Battle Performance Boost:** Optimized frequently called crowd-battle rendering routines for smoother frame pacing while keeping Equipment Select crash-free.
 - **Full Basara Gauge Missing Battle Drive Stock (Extreme Softlock Fix):** Fixed an edge case where filling your Basara Gauge during a skill or activating Battle Drive could miss granting a Battle Drive stock and leave you stuck at a full gauge with zero Drive on Extreme. Battle Drive grants and gauge draining now reconcile every frame and protect Hard/Extreme against softlocks.
 
 ---

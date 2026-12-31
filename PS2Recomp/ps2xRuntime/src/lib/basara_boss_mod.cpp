@@ -3461,7 +3461,7 @@ namespace basara::boss_mod
             return;
 
         out << "# Sengoku Basara 2: Heroes - Boss Mode Mod (by Schryzon)\n";
-        out << "# boss_difficulty: 0=Easy, 1=Normal, 2=Hard, 3=Extreme (True Boss), 4=Maximum\n";
+        out << "# boss_difficulty: 0=Easy, 1=Normal, 2=Hard, 3=Extreme, 4=Maximum (True Boss)\n";
         out << "basara_full_grants_drive=" << (cfg.basara_full_grants_drive ? 1 : 0) << "\n";
         out << "boss_charge_enabled=" << (cfg.boss_charge_enabled ? 1 : 0) << "\n";
         out << "hyper_armor_enabled=" << (cfg.hyper_armor_enabled ? 1 : 0) << "\n";

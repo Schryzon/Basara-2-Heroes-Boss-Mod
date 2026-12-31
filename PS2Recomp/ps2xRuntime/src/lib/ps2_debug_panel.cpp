@@ -4377,12 +4377,12 @@ namespace
                     desc_id = "Hard: Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh — kill tidak memberi Drive). Memakai salah satunya akan menguras yang lain. Gauge Basara mengisi otomatis saat HP <= 45%, dan lebih cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_EXTREME:
-                    desc_en = "Extreme (True Boss): Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Boss Charge-Up battle cry without firing Basara Art. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
-                    desc_id = "Extreme (Boss Asli): Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan charge-up & teriakan boss tanpa mengeluarkan Basara Art. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
+                    desc_en = "Extreme: Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Boss Charge-Up battle cry without firing Basara Art. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
+                    desc_id = "Extreme: Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan charge-up & teriakan boss tanpa mengeluarkan Basara Art. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_MAXIMUM:
-                    desc_en = "Maximum (Ultimate Boss): Builds on Extreme (Basara Art locked, 1 Drive from Basara Gauge only, Drive drains Basara). You can die during Battle Drive and take full Boss-NPC damage (no 0-HP survival or Drive armor). Basara Gauge cannot fill during Battle Drive; auto-refill starts at 50% HP and speeds up at Red HP.";
-                    desc_id = "Maximum (Boss Maksimal): Melanjutkan Extreme (Basara Art dikunci, 1 Drive hanya dari Gauge Basara, Drive menguras Basara). Kamu bisa mati saat Battle Drive dan menerima damage penuh seperti Boss NPC. Gauge Basara tidak bisa terisi selama Battle Drive aktif; isi otomatis mulai di HP <= 50% dan makin cepat saat HP merah.";
+                    desc_en = "Maximum (True Boss): Builds on Extreme (Basara Art locked, 1 Drive from Basara Gauge only, Drive drains Basara). You can die during Battle Drive and take full Boss-NPC damage (no 0-HP survival or Drive armor). Basara Gauge cannot fill during Battle Drive; auto-refill starts at 50% HP and speeds up at Red HP.";
+                    desc_id = "Maximum (Boss Asli): Melanjutkan Extreme (Basara Art dikunci, 1 Drive hanya dari Gauge Basara, Drive menguras Basara). Kamu bisa gugur saat Battle Drive dan menerima damage penuh seperti Boss NPC. Gauge Basara tidak bisa terisi selama Battle Drive aktif; isi otomatis mulai di HP <= 50% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_NORMAL:
                 default:

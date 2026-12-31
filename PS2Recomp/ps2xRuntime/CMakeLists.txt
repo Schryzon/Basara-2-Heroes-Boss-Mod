@@ -589,6 +589,7 @@ endif()
 if(MSVC)
     target_link_options(ps2EntryRunner PRIVATE "/FORCE:MULTIPLE")
     target_link_options(ps2EntryRunner PRIVATE "/DEBUG:FASTLINK")
+    target_link_options(ps2EntryRunner PRIVATE "/PDBALTPATH:ps2EntryRunner.pdb")
 endif()
 
 # Basara 2: hot VU1/VIF1 interpreter files need full inlining (RelWithDebInfo defaults to /Ob1).

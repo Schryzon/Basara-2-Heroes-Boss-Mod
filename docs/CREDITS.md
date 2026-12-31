@@ -4,7 +4,6 @@
 
 - **krixsan** ([GitHub](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)) — Original project creator, native PC port engineering, Windows/Linux launcher UI, **Full English & Indonesian Localization (`Translated by krixsan`)**, clean-vector UI packs, documentation, and QA testing.
   *(Pembuat proyek asli, pengembangan port PC native, antarmuka launcher Windows/Linux, lokalisasi penuh Bahasa Inggris & Indonesia (`Translated by krixsan`), paket UI vector, dokumentasi, dan pengujian QA.)*
-- **Discord Community (Discussion, Help & Mods / Diskusi & Bantuan):** [https://discord.gg/xfsFZ8ncz](https://discord.gg/xfsFZ8ncz)
 - **Original Creator Tip Jar (Optional Personal Support / Apresiasi Kreator Asli):** [https://trakteer.id/krixsan](https://trakteer.id/krixsan) *(100% free fan project with zero paywalls; voluntary tips never sell game content / Proyek gratis tanpa paywall)*
 - Original Maintainer Contact / Kontak: `krixsan4@gmail.com`
 
@@ -13,10 +12,10 @@
 ## Boss Mode Fork Maintainer & Mod Author / Pengembang Fork Boss Mode
 
 - **Schryzon** ([GitHub](https://github.com/Schryzon/Basara-2-Heroes-Boss-Mod)) — Creator and maintainer of the **Boss Mode Fork** (GPL-3.0):
-  - **Boss Mode Gameplay & 4 Difficulties:** Authentic boss charge-up poses, glowing auras, sound effects, force-loaded boss battle cries across all 30 speaking fighters on every stage, authentic boss defeat voices on player death, hyper-armor, active-charge Triangle input lock, Basara-to-Drive rewards, 4 difficulty presets (Easy, Normal, Hard, and True Boss Extreme), and optional non-destructive Unlock Everything.
-  - **Free Battle Preparation Fix & Battle CPU Boost:** Resolved the Equipment Select black-screen freeze and replaced 9 hot per-frame engine routines with exact native C++ versions for smoother crowd-battle performance.
+  - **Boss Mode Gameplay & 5 Difficulties:** Authentic boss charge-up poses, glowing auras, sound effects, boss battle cries across all 30 speaking fighters on every stage, authentic boss defeat voices on player death, hyper-armor, active-charge Triangle input lock, Basara-to-Drive rewards, 5 difficulty presets (Easy, Normal, Hard, Extreme, and **Maximum (True Boss)**), Boss form-change parity (War Dance & Six-Claws Guard), stylized `R2` Camera Lock-On with Sengoku target plate, and optional non-destructive Unlock Everything.
+  - **Free Battle Preparation Fix & Battle Performance Boost:** Resolved the Equipment Select black-screen freeze and sped up heavy crowd battles.
   - **Redesigned `F1` Menu:** Sengoku dark/gold/crimson theme, player-friendly **Boss Mode** tab, in-game `"Boss Mod by Schryzon"` credit, and GPL-3.0 **About & Credits** tab.
-  - *(Pembuat dan pengelola Fork Boss Mode (GPL-3.0): gameplay Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss asli serta suara kekalahan untuk semua karakter, Buka Semua instan tanpa menimpa perlengkapan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, serta desain ulang menu `F1`.)*
+  - *(Pembuat dan pengelola Fork Boss Mode (GPL-3.0): gameplay Boss Mode dengan 5 tingkat kesulitan termasuk **Maximum (Boss Asli)**, paritas transformasi boss (War Dance & guard Six Claws), Lock-On kamera `R2` dengan panel target Sengoku, pose & suara charge boss asli serta suara kekalahan untuk semua karakter, Buka Semua instan tanpa menimpa perlengkapan, perbaikan layar hitam persiapan Free Battle, peningkatan performa pertempuran, serta desain ulang menu `F1`.)*
 - **Support Schryzon (Optional Personal Support / Apresiasi Pengembang Fork):**
   - **GitHub Sponsors:** [https://github.com/sponsors/Schryzon](https://github.com/sponsors/Schryzon)
   - **Ko-fi:** [https://ko-fi.com/schryzon](https://ko-fi.com/schryzon)

@@ -62,11 +62,19 @@ All controls can be customized freely for keyboard, mouse, and gamepads without 
 
 ## Camera Lock-On Controls (Boss Mode Fork)
 
-When **Enable R2 Lock-On Mode** is turned on in `F1 -> Boss Mode` (enabled by default):
+When **Enable R2 Camera Lock-On Mode** is turned on in `F1 -> Boss Mode` (enabled by default):
 
-- **`R2` (`RT` / `Right Shift`):** Press once in battle to lock onto the highest-priority target in your combat area (nearby/on-screen **Enemy Bosses first**, then **Officers**, then **Normal Soldiers**). Displays a **top-right Sengoku target plate** (with enemy name and live HP bar), a torso blade reticle, and an overhead enemy pointer chevron. Press `R2` again to unlock.
-- **`D-Pad Left` / `D-Pad Right` (while locked on):** Cycles smoothly across nearby enemies left-to-right even during combos or hitstop, without affecting Left Stick movement, `L1` skill switching, or menu navigation.
+- **`R2` (`RT` / `Right Shift`):** Press once in battle to lock onto the highest-priority enemy in your combat area (nearby/visible **Enemy Bosses first**, then **Officers / Mini-Bosses**, then **Normal Soldiers**). Displays a **top-right Sengoku target plate** (with enemy name and live HP bar), a torso blade reticle, and a bobbing overhead enemy pointer. Press `R2` again to unlock.
+- **`D-Pad Left` / `D-Pad Right` (while locked on):** Cycles smoothly across nearby enemies left-to-right even during combos, without affecting Left Stick movement, `L1` skill switching, or menu navigation.
 - **Hold `Right Stick` briefly (while locked on):** Holding the camera stick for ~0.25s breaks out of Lock-On smoothly to resume manual camera control.
+
+### Lock-On Target Colors
+
+| Category | Badge (EN / ID) | Plate & Reticle Color |
+|---|---|---|
+| **Enemy Boss** | `BOSS` | **Crimson Red & Champagne Gold** *(shows Boss warlord name + larger reticle)* |
+| **Officer / Mini-Boss** | `OFFICER` / `PERWIRA` | **Amber Gold** |
+| **Normal Soldier** | `SOLDIER` / `PRAJURIT` | **Ice Blue** |
 
 *(Saat **Lock-On R2** aktif di `F1 -> Boss Mode`: tekan **`R2`** untuk mengunci/melepas target dengan panel target Sengoku di kanan atas beserta nama & bar HP serta penanda di atas kepala musuh, gunakan **`D-Pad Kiri/Kanan`** saat terkunci untuk berganti target tanpa mengganggu stik kiri, tombol `L1`, maupun menu, atau tahan **Analog Kanan** sesaat untuk melepas kunci kamera.)*
 

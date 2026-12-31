@@ -10,7 +10,7 @@
 | **Mod Texture Reload Timing:** Newly toggled texture packs may need a scene transition or clicking **Reload Mods** in `F1` to refresh all cached textures. *(Paket tekstur baru terkadang baru terlihat penuh setelah pindah layar atau menekan Reload Mods di `F1`.)* | Press `F1` -> **Reload Mods** or restart the stage. | **Workaround Available** |
 | **Non-XInput Gamepad Mapping Differences:** Some older DirectInput / HID controllers may use custom button orderings until mapped. *(Beberapa controller non-XInput mungkin butuh penyesuaian tombol awal.)* | Rebind any swapped buttons in the Launcher's **Controls** tab. | **Workaround Available** |
 
-> **Fixed in Boss Mode Fork:** The Free Battle Equipment Select black-screen freeze and `Boss Voices: 0` unwind issue have been resolved in `1.4.0-boss-mod.2`.
+> **Fixed in Boss Mode Fork:** The Free Battle Equipment Select black-screen freeze, missing boss charge-up voices on non-boss stages, and Boss/Officer Lock-On targeting have all been resolved in `v1.4.0-boss-mod.3`.
 
 ---
 
