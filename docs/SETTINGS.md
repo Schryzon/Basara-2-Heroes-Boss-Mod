@@ -10,7 +10,7 @@ All port settings below can be changed through **`Basara2_Launcher.exe`**, **Rec
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
-| **Boss Difficulty** | `Easy`, `Normal`, `Hard`, `Extreme`, `Maximum (True Boss)` | Controls max Battle Drive stocks, kill vs. Basara Drive gain, shared gauge drain, low-HP Basara auto-refill, Basara Art lock (Extreme/Maximum), and Maximum (True Boss)'s mortal/full-damage Battle Drive + Drive Basara freeze | `Normal` |
+| **Boss Difficulty** | `Easy`, `Normal`, `Hard`, `Extreme`, `Maximum (True Boss)` | Controls max Battle Drive stocks, kill vs. Basara Drive gain, shared gauge drain, low-HP Basara auto-refill, Basara Art lock (Extreme/Maximum), and Maximum (True Boss)'s mortal/full-damage Battle Drive + Drive passive-auto-refill freeze (hits & item pickups still fill Basara) | `Normal` |
 | **Boss Charge-Up Before Skills** | `On` / `Off` | Plays each fighter's authentic enemy-boss charge pose, glowing aura, and battle cry before Unique Skills (Triangle) and full-gauge Basara Arts (Circle); Guard (`R1`) stays instant | `On` |
 | **Charge Hyper-Armor** | `On` / `Off` | Prevents enemy hits from staggering or knocking you out of your Boss Charge-Up | `On` |
 | **Keep Form-Change Skills on Hit** | `On` / `Off` | Prevents hits/knockbacks from canceling Date Masamune's War Dance (Six Claws), Oda Nobunaga's Chaos Form, and timed buffs for Mitsuhide, Ranmaru, and Motonari (Sasuke/Kasuga Utsusemi unaffected) | `On` |

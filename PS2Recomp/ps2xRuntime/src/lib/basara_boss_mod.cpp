@@ -212,6 +212,8 @@ namespace basara::boss_mod
         constexpr uint32_t PAD_MEANING_R2_CAM = 13u;
         constexpr uint32_t RA_DM_CK_DRIVE_RESURRECT = 0x001F6B30u;
         constexpr uint32_t RA_DM_CK_ONESHOT_RESURRECT = 0x001F6B4Cu;
+        constexpr uint32_t RA_PL_GAUGE_RED_HP_AUTO = 0x001E8E78u; // plGaugeCalc -> spAdd (vanilla Red-HP passive auto-fill)
+        constexpr uint32_t RA_PL_GAUGE_EQ_AUTO = 0x001E8E8Cu;     // plGaugeCalc -> spAdd (get_EqAddGauge passive gear fill)
 
         // Character IDs with hit-canceled forms/buffs (Sasuke=9 and Kasuga=15 intentionally excluded for Utsusemi).
         constexpr uint16_t PL_ID_MASAMUNE = 1u;
@@ -2129,8 +2131,10 @@ namespace basara::boss_mod
 
         // Hook 8: cPl::plGaugeCalc() @ 0x001E8CE0
         // In Hard/Extreme: steady Basara auto-recovery at HP <= 45% + doubled red-HP speed.
-        // In Maximum: strictly freezes all Basara auto-fill (including vanilla Red-HP) during Battle Drive,
-        // and raises non-Drive low-HP auto-recovery threshold to HP <= 50% (accelerated further at Red HP).
+        // In Maximum (True Boss): mirrors Capcom's Boss NPC cPl::plEmGaugeCalc (0x001E8F30) —
+        // combat hits (+0x9A8) and item pickups (+0x9AC) still build Basara Gauge during Battle Drive,
+        // while passive low-HP/equipment auto-refill is frozen during Drive (filtered in spAdd + skipped below).
+        // When Drive is inactive, low-HP auto-recovery starts at HP <= 50% and accelerates at Red HP.
         void hook_pl_gauge_calc_0x1e8ce0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_pl_gauge_calc)
@@ -2142,23 +2146,8 @@ namespace basara::boss_mod
             const uint32_t orig_ra = GPR_U32(ctx, 31);
             const uint32_t pl_addr = GPR_U32(ctx, 4);
             const bool human = is_human_player(rdram, pl_addr);
-            const bool max_drive_freeze = human &&
-                                          is_maximum_active() &&
-                                          ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u);
-
-            const int32_t pre_basara = max_drive_freeze ? read_s32(rdram, pl_addr + OFF_BASARA_CUR) : 0;
-            const int32_t pre_ext = max_drive_freeze ? read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) : 0;
 
             g_orig_pl_gauge_calc(rdram, ctx, runtime);
-
-            if (max_drive_freeze)
-            {
-                if (read_s32(rdram, pl_addr + OFF_BASARA_CUR) > pre_basara)
-                    write_u32(rdram, pl_addr + OFF_BASARA_CUR, static_cast<uint32_t>(std::max(0, pre_basara)));
-                if (read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) > pre_ext)
-                    write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, static_cast<uint32_t>(std::max(0, pre_ext)));
-                return;
-            }
 
             if (ctx->pc != orig_ra || !is_boss_mod_active() || !human)
                 return;
@@ -2199,7 +2188,8 @@ namespace basara::boss_mod
         }
 
         // Hook 9: cPl::spAdd(int) @ 0x001F9848
-        // In Maximum, blocks all Basara Gauge gain while Battle Drive is active.
+        // In Maximum (True Boss), blocks passive Basara auto-fill (vanilla Red-HP & equipment auto-fill)
+        // during Battle Drive while allowing combat hits (+0x9A8) and item pickups (+0x9AC), matching Boss NPCs.
         // Grants +1 Battle Drive stock on the rising edge when Basara Gauge becomes full.
         void hook_sp_add_0x1f9848(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
@@ -2214,7 +2204,8 @@ namespace basara::boss_mod
             const bool human = is_human_player(rdram, pl_addr);
 
             if (human && is_maximum_active() &&
-                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u))
+                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u) &&
+                (orig_ra == RA_PL_GAUGE_RED_HP_AUTO || orig_ra == RA_PL_GAUGE_EQ_AUTO))
             {
                 ctx->pc = orig_ra;
                 return;
@@ -2330,19 +2321,9 @@ namespace basara::boss_mod
             const int diff = active_difficulty();
             const bool boss_active = is_boss_mod_active();
             const bool extreme_active = boss_active && is_extreme_or_maximum(diff);
-            const bool maximum_active = boss_active && (diff == DIFF_MAXIMUM);
             const bool drive_active = (read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u;
             const bool in_death_anim = (cur_rno1 == ACTION_DIE_PROC || cur_rno1 == ACTION_FLY_DIE_PROC);
             const bool is_dead_state = is_player_dead(rdram, pl_addr) || in_death_anim;
-
-            // Maximum difficulty defensive clamp: guarantee zero Basara Gauge buildup during Battle Drive.
-            if (maximum_active && drive_active && !is_dead_state && cur_rno1 != ACTION_EVENT)
-            {
-                if (read_s32(rdram, pl_addr + OFF_BASARA_CUR) != 0)
-                    write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
-                if (read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) != 0)
-                    write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
-            }
 
             // Unwind-safe per-frame gauge reconciliation + player defeat voice edge trigger:
             // Catches Basara-to-Drive grants even if cPl::spAdd unwound to the EE scheduler (e.g. during
@@ -2396,8 +2377,7 @@ namespace basara::boss_mod
 
                     if (g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
                         cur_rno1 != ACTION_SP_COMBO &&
-                        cur_rno1 != ACTION_BASARA_DAMA &&
-                        !(maximum_active && drive_active))
+                        cur_rno1 != ACTION_BASARA_DAMA)
                     {
                         const int32_t cur_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
                         const int32_t max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
@@ -2906,24 +2886,14 @@ namespace basara::boss_mod
         }
 
         // Hook 17: cPl::AddDmgToGauge(int) @ 0x001F7B30
-        // In Maximum difficulty, blocks getting-hit Basara Gauge gain while Battle Drive is active.
+        // Passes through so taking hits still builds Basara Gauge during Battle Drive in Maximum (True Boss),
+        // matching Capcom's Boss NPC gauge behavior (cPl::plEmGaugeCalc @ 0x001E8F30).
         void hook_add_dmg_to_gauge_0x1f7b30(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
-            const uint32_t orig_ra = GPR_U32(ctx, 31);
-            const uint32_t pl_addr = GPR_U32(ctx, 4);
-
-            if (is_maximum_active() &&
-                is_human_player(rdram, pl_addr) &&
-                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u))
-            {
-                ctx->pc = orig_ra;
-                return;
-            }
-
             if (g_orig_add_dmg_to_gauge)
                 g_orig_add_dmg_to_gauge(rdram, ctx, runtime);
             else
-                ctx->pc = orig_ra;
+                ctx->pc = GPR_U32(ctx, 31);
         }
 
         // Hook 18: cPl::setPlPadData() @ 0x001EA9A0

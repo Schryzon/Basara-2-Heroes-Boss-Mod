@@ -53,7 +53,7 @@ Play *Sengoku Basara 2: Heroes* using the rules, stances, voices, and combat pre
 | **Normal** *(Default)* | 1 stock | Kills or full Basara Gauge | Independent *(using one does not drain the other)* | Standard survivability and damage |
 | **Hard** | 1 stock | Full Basara Gauge only *(kills do not grant Drive)* | Shared *(using either drains the other)* | Basara Gauge auto-refills at `<= 45%` HP; speeds up at Red HP |
 | **Extreme** | 1 stock | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked** *(Circle performs a Boss Charge-Up fake-out cry)*; Drive drains Basara | Basara Gauge auto-refills at `<= 45%` HP; speeds up at Red HP |
-| **Maximum (True Boss)** | 1 stock | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked**; Drive drains Basara; **Basara Gauge frozen during Battle Drive** | **True Boss NPC rules:** you can die during Battle Drive and take full incoming damage *(no 0-HP survival or Drive armor)*; auto-refill starts at `<= 50%` HP and speeds up at Red HP |
+| **Maximum (True Boss)** | 1 stock | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked**; Drive drains Basara; **during Drive, Basara fills from combat hits & item pickups only** *(passive auto-refill frozen)* | **True Boss NPC rules:** you can die during Battle Drive and take full incoming damage *(no 0-HP survival or Drive armor)*; outside Drive, auto-refill starts at `<= 50%` HP and speeds up at Red HP |
 
 ### Stylized `R2` Camera Lock-On
 

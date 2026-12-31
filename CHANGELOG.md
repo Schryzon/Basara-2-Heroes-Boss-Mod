@@ -14,7 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - **5th Boss Mode Difficulty — `Maximum (True Boss)`:** Now the official **True Boss** difficulty, building on **Extreme** (Basara Art locked, 1 Battle Drive stock from Basara Gauge only, Battle Drive drains Basara Gauge) with true Boss NPC mortality and resource pressure:
   - **You can die during Battle Drive:** Removes Battle Drive's player-only 0-HP survival safeguard (while keeping equippable revive items functional).
   - **Full Boss NPC incoming damage:** Removes the player-only incoming damage reduction during Battle Drive.
-  - **Basara Gauge frozen during Battle Drive:** Blocks attack hits, taking damage, and auto-fill from adding Basara Gauge while Battle Drive is active.
+  - **Hits & item pickups only during Battle Drive:** Passive auto-refill (Red-HP, low-HP, and passive gear auto-fill) is frozen during Battle Drive, while landing/taking combat hits and Basara item pickups still build your gauge — matching how Boss NPCs actually work.
   - **50% HP auto-fill threshold:** Low-HP Basara Gauge auto-recovery begins at `<= 50%` HP (instead of `45%`) when Battle Drive is inactive, and accelerates further at Red HP.
 - **Boss NPC Form-Change Parity Tweaks (`F1 -> Boss Mode`):**
   - **Keep Form-Change Skills & Buffs Active on Hit:** Date Masamune's **War Dance (Six Claws)**, Oda Nobunaga's **Chaos Form**, and timed self-buffs for Akechi Mitsuhide, Mori Ranmaru, and Mori Motonari no longer cancel when hit or knocked back — staying active until their timer expires just like Boss NPCs (without interfering with Sasuke or Kasuga's Utsusemi counters).

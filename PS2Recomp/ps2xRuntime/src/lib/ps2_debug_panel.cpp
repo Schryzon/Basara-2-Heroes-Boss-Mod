@@ -4381,8 +4381,8 @@ namespace
                     desc_id = "Extreme: Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan charge-up & teriakan boss tanpa mengeluarkan Basara Art. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_MAXIMUM:
-                    desc_en = "Maximum (True Boss): Builds on Extreme (Basara Art locked, 1 Drive from Basara Gauge only, Drive drains Basara). You can die during Battle Drive and take full Boss-NPC damage (no 0-HP survival or Drive armor). Basara Gauge cannot fill during Battle Drive; auto-refill starts at 50% HP and speeds up at Red HP.";
-                    desc_id = "Maximum (Boss Asli): Melanjutkan Extreme (Basara Art dikunci, 1 Drive hanya dari Gauge Basara, Drive menguras Basara). Kamu bisa gugur saat Battle Drive dan menerima damage penuh seperti Boss NPC. Gauge Basara tidak bisa terisi selama Battle Drive aktif; isi otomatis mulai di HP <= 50% dan makin cepat saat HP merah.";
+                    desc_en = "Maximum (True Boss): Builds on Extreme (Basara Art locked, 1 Drive from Basara Gauge only, Drive drains Basara). You can die during Battle Drive and take full Boss-NPC damage (no 0-HP survival or Drive armor). During Battle Drive, Basara Gauge only fills from combat hits and item pickups (passive auto-refill is frozen); outside Drive, auto-refill starts at 50% HP and speeds up at Red HP.";
+                    desc_id = "Maximum (Boss Asli): Melanjutkan Extreme (Basara Art dikunci, 1 Drive hanya dari Gauge Basara, Drive menguras Basara). Kamu bisa gugur saat Battle Drive dan menerima damage penuh seperti Boss NPC. Saat Battle Drive aktif, Gauge Basara hanya terisi dari hit pertempuran & item pickup (isi otomatis pasif dibekukan); di luar Drive, isi otomatis mulai di HP <= 50% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_NORMAL:
                 default:
