@@ -1,5 +1,5 @@
-// Modified 2026-12-30 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
-// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay and mixes force-loaded boss charge voices.
+// Modified 2026-12-30..2026-12-31 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Displays "Boss Mod by Schryzon" below krixsan's in-game credit overlay, renders Kingdom Hearts-style blue Lock-On HUD, and mixes force-loaded boss voices.
 #include "ps2_runtime.h"
 #include "ps2_log.h"
 #include "ps2_stubs.h"
@@ -4926,6 +4926,115 @@ void main()
                                                static_cast<float>(tw + 16), static_cast<float>(fs + 10)},
                                      0.25f, 6, Color{10, 12, 18, 195});
                 DrawText(hudBuf, hx, hy, fs, Color{238, 198, 111, 255});
+            }
+            if (sb.inBattle && !suppressToastThisFrame && !basara::settings::uiOverlayVisible() &&
+                !ps2x::gs_dump::g_replayActive.load(std::memory_order_acquire))
+            {
+                const basara::boss_mod::Lock_On_Hud_State lockHud = basara::boss_mod::get_lock_on_hud_state();
+                if (lockHud.active)
+                {
+                    static uint32_t s_lastLockSeq = 0u;
+                    static std::chrono::steady_clock::time_point s_lockSnapT0 = std::chrono::steady_clock::now();
+                    if (lockHud.switch_seq != s_lastLockSeq)
+                    {
+                        s_lastLockSeq = lockHud.switch_seq;
+                        s_lockSnapT0 = std::chrono::steady_clock::now();
+                    }
+
+                    const float snapElapsed = std::chrono::duration<float>(
+                                                  std::chrono::steady_clock::now() - s_lockSnapT0)
+                                                  .count();
+                    const float snapT = std::clamp(snapElapsed / 0.16f, 0.0f, 1.0f);
+                    const float easeOut = 1.0f - (1.0f - snapT) * (1.0f - snapT);
+                    const float snapScale = 1.85f - 0.85f * easeOut;
+                    const float tSec = static_cast<float>(GetTime());
+                    const float pulse = 1.0f + 0.05f * std::sin(tSec * 7.5f);
+                    const float uiScale = std::clamp(dstRect.height / 448.0f, 0.75f, 2.5f);
+
+                    // 1. Classic Kingdom Hearts Blue top-left "LOCK ON!" pill badge.
+                    const Font uiFnt = basara::text_overlay::getUiFontHost();
+                    const char *lockLabel = "LOCK ON!";
+                    const float badgeFontSize = std::round(19.0f * uiScale);
+                    const float badgeSpacing = 1.4f * uiScale;
+                    const float labelW = basara::text_overlay::measureLineWidth(uiFnt, lockLabel, badgeFontSize, badgeSpacing);
+                    const float capW = 16.0f * uiScale;
+                    const float pillW = labelW + capW * 2.0f + 22.0f * uiScale;
+                    const float pillH = badgeFontSize + 12.0f * uiScale;
+                    const float pillX = dstRect.x + 20.0f * uiScale;
+                    const float pillY = dstRect.y + (basara::sandbox::showHud() ? 52.0f : 18.0f) * uiScale;
+
+                    const Rectangle outerGlowRect{pillX - 2.0f * uiScale, pillY - 2.0f * uiScale,
+                                                  pillW + 4.0f * uiScale, pillH + 4.0f * uiScale};
+                    const Rectangle pillRect{pillX, pillY, pillW, pillH};
+                    DrawRectangleRounded(outerGlowRect, 0.85f, 12, Color{34, 96, 255, 85});
+                    DrawRectangleRounded(pillRect, 0.85f, 12, Color{7, 14, 38, 220});
+                    DrawRectangleRoundedLinesEx(pillRect, 0.85f, 12, std::max(1.5f, 2.2f * uiScale), Color{74, 152, 255, 245});
+
+                    // Stylized side accent caps matching the KH1 pill frame.
+                    const float capThick = std::max(2.0f, 3.0f * uiScale);
+                    const float midY = pillY + pillH * 0.5f;
+                    DrawLineEx(Vector2{pillX + 6.0f * uiScale, midY}, Vector2{pillX + capW, midY},
+                               capThick, Color{110, 192, 255, 235});
+                    DrawLineEx(Vector2{pillX + pillW - capW, midY}, Vector2{pillX + pillW - 6.0f * uiScale, midY},
+                               capThick, Color{110, 192, 255, 235});
+
+                    const float txtX = pillX + (pillW - labelW) * 0.5f;
+                    const float txtY = pillY + (pillH - badgeFontSize) * 0.5f;
+                    const Color badgeGlow{48, 124, 255, 190};
+                    const Color badgeFg{185, 228, 255, 255};
+                    if (uiFnt.texture.id != 0)
+                    {
+                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX + 1.5f * uiScale, txtY + 1.5f * uiScale},
+                                   badgeFontSize, badgeSpacing, Color{4, 10, 28, 235});
+                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX, txtY}, badgeFontSize, badgeSpacing, badgeGlow);
+                        DrawTextEx(uiFnt, lockLabel, Vector2{txtX, txtY - 0.5f * uiScale}, badgeFontSize, badgeSpacing, badgeFg);
+                    }
+                    else
+                    {
+                        const int ifs = static_cast<int>(badgeFontSize);
+                        DrawText(lockLabel, static_cast<int>(txtX + 1), static_cast<int>(txtY + 1), ifs, Color{4, 10, 28, 235});
+                        DrawText(lockLabel, static_cast<int>(txtX), static_cast<int>(txtY), ifs, badgeFg);
+                    }
+
+                    // 2. Classic Kingdom Hearts Blue 3D-tracked target reticle.
+                    if (lockHud.on_screen)
+                    {
+                        const float rx = dstRect.x + lockHud.screen_x_norm * dstRect.width;
+                        const float ry = dstRect.y + lockHud.screen_y_norm * dstRect.height;
+                        const Vector2 center{rx, ry};
+                        const float distScale = std::clamp(720.0f / std::max(lockHud.distance, 240.0f), 0.72f, 1.32f);
+                        const float tierBoost = (lockHud.target_tier == basara::boss_mod::TARGET_TIER_BOSS) ? 1.18f : 1.0f;
+                        const float rBase = 21.0f * uiScale * distScale * tierBoost * snapScale * pulse;
+
+                        // Soft outer royal-blue glow halo.
+                        DrawRing(center, rBase * 0.65f, rBase * 1.48f, 0.0f, 360.0f, 36, Color{34, 102, 255, 72});
+                        // Dark contrast ring so bright blue/white pops cleanly on daylight and night stages.
+                        DrawRing(center, rBase * 0.50f, rBase * 0.92f, 0.0f, 360.0f, 36, Color{6, 14, 40, 175});
+
+                        // Rotating segmented electric-blue outer ring (4 symmetrical arcs).
+                        const float rotDeg = std::fmod(tSec * 52.0f, 360.0f);
+                        for (int seg = 0; seg < 4; ++seg)
+                        {
+                            const float a0 = rotDeg + static_cast<float>(seg) * 90.0f + 14.0f;
+                            const float a1 = a0 + 62.0f;
+                            DrawRing(center, rBase * 0.94f, rBase * 1.24f, a0, a1, 16, Color{66, 146, 255, 240});
+                        }
+
+                        // 4 cardinal glowing blue prongs (top, bottom, left, right) matching the KH1 reticle.
+                        const float prongThick = std::max(2.0f, 3.2f * uiScale * distScale);
+                        const float pIn = rBase * 1.16f;
+                        const float pOut = rBase * 1.54f;
+                        const Color prongCol{130, 206, 255, 250};
+                        DrawLineEx(Vector2{rx, ry - pIn}, Vector2{rx, ry - pOut}, prongThick, prongCol);
+                        DrawLineEx(Vector2{rx, ry + pIn}, Vector2{rx, ry + pOut}, prongThick, prongCol);
+                        DrawLineEx(Vector2{rx - pIn, ry}, Vector2{rx - pOut, ry}, prongThick, prongCol);
+                        DrawLineEx(Vector2{rx + pIn, ry}, Vector2{rx + pOut, ry}, prongThick, prongCol);
+
+                        // Crisp glowing white-ice inner lock ring.
+                        DrawRing(center, rBase * 0.58f, rBase * 0.84f, 0.0f, 360.0f, 32, Color{226, 246, 255, 250});
+                        DrawRing(center, rBase * 0.82f, rBase * 0.94f, 0.0f, 360.0f, 32, Color{84, 168, 255, 245});
+                    }
+                }
             }
             if (basara::settings::discordRpc())
             {

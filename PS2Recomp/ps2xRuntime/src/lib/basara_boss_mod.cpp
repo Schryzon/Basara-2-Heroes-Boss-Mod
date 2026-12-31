@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Boss Mode Mod for Sengoku Basara 2: Heroes PC Port (SLPM_668.48).
 // Created 2026-12-29 by Schryzon, forked from krixsan/Sengoku-Basara-2-Heroes-Port-PC (PS2Recomp).
-// Updated 2026-12-30: Added 4 Boss Mode difficulties, force-loaded ADPCM boss charge voices, and Extreme charge fake-out.
+// Updated 2026-12-31: Added Maximum difficulty, Boss NPC form-change parity, and Kingdom Hearts-style R2 Lock-On.
 #include "runtime/basara_boss_mod.h"
 
 #include "Kernel/Stubs/CD.h"
@@ -14,6 +14,7 @@
 #include <array>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
@@ -32,6 +33,8 @@ namespace basara::boss_mod
         // Verified SLPM_668.48 (PCSX2 CRC CA857E71) function and singleton addresses from SNR2 export table.
         enum Guest_Address : uint32_t
         {
+            ADDR_CAMERA_UPDATE = 0x0010BEF0u,
+            ADDR_CAMERA_SET_VIEW_POS = 0x0010BFF8u,
             ADDR_GAME_R1_TITLE = 0x001AE290u,
             ADDR_GAME_R1_PLAYER_SELECT = 0x001AE398u,
             ADDR_GET_P_ROOM = 0x001AF818u,
@@ -43,21 +46,31 @@ namespace basara::boss_mod
             ADDR_R1_TAME = 0x001E3048u,
             ADDR_PL_GAUGE_CALC = 0x001E8CE0u,
             ADDR_GET_PL_ID = 0x001EA8A0u,
+            ADDR_SET_PL_PAD_DATA = 0x001EA9A0u,
             ADDR_BASARA_DAMA_LV_UP = 0x001EB3A0u,
             ADDR_BASARA_DAMA_LV_UP_SUB = 0x001EB3F8u,
+            ADDR_DM_CK = 0x001F6258u,
+            ADDR_DMG_CALC = 0x001F7650u,
+            ADDR_ADD_DMG_TO_GAUGE = 0x001F7B30u,
             ADDR_CK_SUPER_ARMOR = 0x001F7FF8u,
             ADDR_DEL_ATK_EFFECT = 0x001F87D8u,
             ADDR_BASARA_DAMA_START_CHECK = 0x001F8D48u,
             ADDR_SP_ADD = 0x001F9848u,
             ADDR_PL_SE_REQ_3D = 0x001FAED8u,
+            ADDR_PL_RESURRECT_SUB = 0x001FBD28u,
             ADDR_PL_SP_COMBO_START = 0x001FC408u,
             ADDR_SND_SE_REQ_3D = 0x00218468u,
             ADDR_PLAY_VOICE = 0x00237608u,
+            ADDR_CHECK_PAD = 0x00244698u,
+            ADDR_GLOBAL_CAM_LIST = 0x00305A70u,
+            ADDR_GLOBAL_CAM_IDX = 0x00305A78u,
             ADDR_ALLOC_FILENAME = 0x003C35A0u,
+            ADDR_GLOBAL_EM_CTRL = 0x004BFD40u,
             ADDR_GLOBAL_C_GAME = 0x004DEF80u,
             ADDR_GLOBAL_C_SND_SE = 0x0052E8E0u,
             ADDR_GLOBAL_C_VOICE = 0x0052FDA8u,
             ADDR_GLOBAL_C_MEMORY = 0x0055A7C0u,
+            ADDR_GLOBAL_PAD_CHECK = 0x0055B480u,
             ADDR_GLOBAL_CSE_BANKS = 0x00562940u
         };
 
@@ -90,26 +103,41 @@ namespace basara::boss_mod
             ACTION_EVENT = 47u
         };
 
-        // Verified cPl struct field offsets.
+        // Verified cPl / cEnemyHuman struct field offsets.
         enum Player_Offset : uint32_t
         {
             OFF_MOT_PACK = 0x1C8u,
             OFF_SEQ_PACK = 0x1CCu,
+            OFF_POS_X = 0x230u,
+            OFF_POS_Y = 0x234u,
+            OFF_POS_Z = 0x238u,
+            OFF_ROT_Y = 0x244u,
             OFF_RNO1 = 0x4E5u,
             OFF_RNO2 = 0x4E6u,
             OFF_FLAGS_4F0 = 0x4F0u,
             OFF_HP = 0x4F8u,
+            OFF_TEAM_500 = 0x500u,
             OFF_HP_MAX = 0x564u,
             OFF_POISE_TIMER = 0x670u,
+            OFF_UNTARGETABLE_69B = 0x69Bu,
+            OFF_HIT_FLAG_6D0 = 0x6D0u,
+            OFF_GROUP_INFO_PTR = 0x704u,
+            OFF_ENEMY_FLAGS_798 = 0x798u,
             OFF_STATUS_7A0 = 0x7A0u,
             OFF_STATUS_7A8 = 0x7A8u,
+            OFF_STATUS_7B0 = 0x7B0u,
+            OFF_FORM_FLAGS_7C8 = 0x7C8u,
             OFF_TAME_TIMER = 0x7FCu,
             OFF_RYUHA_SLOT = 0x88Au,
             OFF_RYUHA_LAST_SLOT = 0x88Cu,
+            OFF_PAD_NO = 0x89Cu,
             OFF_PAD_BUF_8A4 = 0x8A4u,
             OFF_PAD_BUF_8A8 = 0x8A8u,
             OFF_PAD_BUF_8AC = 0x8ACu,
+            OFF_PAD_HELD = 0x8B0u,
+            OFF_PAD_PREV = 0x8B4u,
             OFF_PAD_TRIG = 0x8B8u,
+            OFF_JOY_WORK_PTR = 0x8C0u,
             OFF_BASARA_CUR = 0x9B4u,
             OFF_BASARA_MAX = 0x9BCu,
             OFF_BASARA_EXT_MAX = 0x9C0u,
@@ -117,27 +145,78 @@ namespace basara::boss_mod
             OFF_PL_ID = 0xA36u,
             OFF_DRIVE_CUR = 0xA3Du,
             OFF_DRIVE_MAX = 0xA3Eu,
-            OFF_DRIVE_TIMER = 0xA40u
+            OFF_DRIVE_TIMER = 0xA40u,
+            OFF_FORM_TIMER_B20 = 0xB20u,
+            OFF_MOTONARI_TIMER_B2C = 0xB2Cu
+        };
+
+        // Verified cCamera struct offsets (SLPM_668.48).
+        enum Camera_Offset : uint32_t
+        {
+            CAM_OFF_SCREEN_MAT = 0x630u,
+            CAM_OFF_FOLLOW_OBJ = 0x950u,
+            CAM_OFF_LOOK_AT = 0xAD0u,
+            CAM_OFF_EYE_POS = 0xAF0u,
+            CAM_OFF_ROT_X = 0xB10u,
+            CAM_OFF_ROT_Y = 0xB14u,
+            CAM_OFF_MODE_C5C = 0xC5Cu
         };
 
         constexpr uint32_t OFF_ROOM_BOSS_SE_BANK = 0xC4Cu;
+        constexpr uint32_t OFF_EM_CTRL_LIST_BASE = 0x9860u;
+        constexpr uint32_t OFF_GROUP_LEADER_PTR = 0x3Cu;
+        constexpr uint32_t OFF_JOY_LX = 0x48u;
+        constexpr uint32_t OFF_JOY_LY = 0x49u;
+        constexpr uint32_t OFF_JOY_RX = 0x4Au;
+        constexpr uint32_t OFF_JOY_RY = 0x4Bu;
         constexpr uint32_t MAX_CSE_BANK_SLOTS = 64u;
         constexpr uint32_t FLAG_PLAYER_MASK = 0x00000003u;
         constexpr uint32_t FLAG_DEAD_4F0 = 0x00000100u;
+        constexpr uint32_t FLAG_EM_OFFICER_4F0 = 0x00010000u;
+        constexpr uint32_t FLAG_EM_BOSS_4F0 = 0x000C0000u;
+        constexpr uint32_t FLAG_EM_SKIP_4F0 = 0x18914180u;
+        constexpr uint32_t FLAG_ENEMY_INACTIVE_798 = 0x00000002u;
         constexpr uint32_t FLAG_DEAD_7A8 = 0x20000000u;
         constexpr uint32_t FLAG_AIRBORNE_7A8 = 0x00000200u;
         constexpr uint32_t FLAG_DRIVE_ACTIVE_7A8 = 0x00800000u;
         constexpr uint32_t FLAG_SP_LOCK_7A0 = 0x00001000u;
         constexpr uint32_t FLAG_SP_LOCK_7A8 = 0x00001040u;
         constexpr uint32_t FLAG_SUPER_ARMOR_7A0 = 0x00040000u;
+        constexpr uint32_t FLAG_GUARD_LOCK_7B0 = 0x00000040u;
         constexpr uint32_t PAD_BUF_SKILL_BIT = 0x00000001u;
         constexpr uint32_t PAD_BUF_BASARA_BIT = 0x00000020u;
+        constexpr uint32_t PAD_MASK_R2 = 0x00000004u;
         constexpr uint32_t PAD_MASK_SKILL = 0x00000010u;
         constexpr uint32_t PAD_MASK_BASARA = 0x00000020u;
+        constexpr uint32_t PAD_MASK_ATTACK_TRIG = 0x000000B0u;
+        constexpr uint32_t PAD_MASK_DPAD_RIGHT = 0x00002000u;
+        constexpr uint32_t PAD_MASK_DPAD_LEFT = 0x00008000u;
+        constexpr uint32_t PAD_MEANING_LEFT = 2u;
+        constexpr uint32_t PAD_MEANING_RIGHT = 3u;
+        constexpr uint32_t RA_DM_CK_DRIVE_RESURRECT = 0x001F6B30u;
+        constexpr uint32_t RA_DM_CK_ONESHOT_RESURRECT = 0x001F6B4Cu;
+
+        // Character IDs with hit-canceled forms/buffs (Sasuke=9 and Kasuga=15 intentionally excluded for Utsusemi).
+        constexpr uint16_t PL_ID_MASAMUNE = 1u;
+        constexpr uint16_t PL_ID_NOBUNAGA = 3u;
+        constexpr uint16_t PL_ID_MITSUHIDE = 4u;
+        constexpr uint16_t PL_ID_RANMARU = 10u;
+        constexpr uint16_t PL_ID_MOTONARI = 24u;
+
+        // Lock-On geometry and feel tuning constants.
+        constexpr float PI_F = 3.14159265358979323846f;
+        constexpr float LOCK_ON_ACQUIRE_RANGE = 2800.0f;
+        constexpr float LOCK_ON_LEASH_RANGE = 3400.0f;
+        constexpr float LOCK_ON_CHEST_Y_OFFSET = 95.0f;
+        constexpr float LOCK_ON_CAM_LERP = 0.18f;
+        constexpr float LOCK_ON_CAM_MAX_STEP = 0.14f;
+        constexpr int LOCK_ON_RSTICK_THRESHOLD = 52;
+        constexpr int LOCK_ON_RSTICK_BREAK_FRAMES = 14;
+        constexpr uint32_t LOCK_ON_MAX_ENEMY_WALK = 256u;
 
         // Verified Capcom red-HP threshold (cPl::ck_Moribund @ 0x001FB9A8: HP <= 5000).
         constexpr int32_t RED_HP_THRESHOLD = 5000;
-        constexpr int32_t AUTO_SP_LOW_HP_RATE = 10;   // Steady recovery at HP <= 45%
+        constexpr int32_t AUTO_SP_LOW_HP_RATE = 10;   // Steady recovery at low HP threshold
         constexpr int32_t AUTO_SP_RED_HP_BONUS = 15;  // Added on top of vanilla +15 SP/f -> 30 SP/f total
 
         constexpr uint32_t MAGIC_PMK = 0x006B6D70u;  // "pmk\0"
@@ -218,9 +297,37 @@ namespace basara::boss_mod
             size_t cursor = 0u;
         };
 
+        struct Lock_On_State
+        {
+            bool active = false;
+            uint32_t owner_pl = 0u;
+            uint32_t target_enemy = 0u;
+            uint8_t target_tier = TARGET_TIER_SOLDIER;
+            int rstick_hold_frames = 0;
+            uint32_t switch_seq = 0u;
+            uint64_t frame_counter = 0u;
+            bool yaw_calibrated = false;
+            float yaw_sign = 1.0f;
+            float yaw_offset = 0.0f;
+        };
+
+        struct Lock_On_Candidate
+        {
+            uint32_t enemy_addr = 0u;
+            uint8_t tier = TARGET_TIER_SOLDIER;
+            float dist = 0.0f;
+            float sx_norm = 0.5f;
+            float sy_norm = 0.5f;
+            float sort_key = 0.0f;
+            bool on_screen = false;
+        };
+
         std::atomic<bool> g_basara_full_grants_drive{true};
         std::atomic<bool> g_boss_charge_enabled{true};
         std::atomic<bool> g_hyper_armor_enabled{true};
+        std::atomic<bool> g_form_change_no_hit_cancel{true};
+        std::atomic<bool> g_masamune_six_claws_guard{true};
+        std::atomic<bool> g_lock_on_enabled{true};
         std::atomic<bool> g_unlock_all_enabled{true};
         std::atomic<int> g_boss_difficulty{DIFF_NORMAL};
         std::atomic<int> g_charge_duration_frames{30};
@@ -241,6 +348,11 @@ namespace basara::boss_mod
         std::unordered_map<uint64_t, Boss_Motion_Cache_Entry> g_boss_motion_cache;
         std::filesystem::path g_linkdata_afs_path;
 
+        // Lock-On runtime state and thread-safe HUD snapshot for host Raylib presentation.
+        std::mutex g_lock_on_mutex;
+        Lock_On_State g_lock_on{};
+        Lock_On_Hud_State g_lock_on_hud{};
+
         // Force-loaded PS2 ADPCM voice caches (Prog 22 charge cries + Prog 21 death lines) and host 48 kHz mixer state.
         std::mutex g_voice_cache_mutex;
         bool g_voice_index_built = false;
@@ -254,6 +366,8 @@ namespace basara::boss_mod
         std::atomic<uint32_t> g_active_host_voice_count{0u};
 
         // Hooked originals.
+        PS2Runtime::RecompiledFunction g_orig_camera_update = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_camera_set_view_pos = nullptr;
         PS2Runtime::RecompiledFunction g_orig_game_r1_title = nullptr;
         PS2Runtime::RecompiledFunction g_orig_game_r1_player_select = nullptr;
         PS2Runtime::RecompiledFunction g_orig_set_save_from_card = nullptr;
@@ -261,11 +375,16 @@ namespace basara::boss_mod
         PS2Runtime::RecompiledFunction g_orig_sub_move = nullptr;
         PS2Runtime::RecompiledFunction g_orig_r1_tame = nullptr;
         PS2Runtime::RecompiledFunction g_orig_pl_gauge_calc = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_set_pl_pad_data = nullptr;
         PS2Runtime::RecompiledFunction g_orig_basara_dama_lv_up = nullptr;
         PS2Runtime::RecompiledFunction g_orig_basara_dama_lv_up_sub = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_dm_ck = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_dmg_calc = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_add_dmg_to_gauge = nullptr;
         PS2Runtime::RecompiledFunction g_orig_ck_super_armor = nullptr;
         PS2Runtime::RecompiledFunction g_orig_basara_dama_start_check = nullptr;
         PS2Runtime::RecompiledFunction g_orig_sp_add = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_pl_resurrect_sub = nullptr;
         PS2Runtime::RecompiledFunction g_orig_pl_sp_combo_start = nullptr;
 
         // Pure static helpers (never replaced, only invoked by our hooks).
@@ -277,6 +396,7 @@ namespace basara::boss_mod
         PS2Runtime::RecompiledFunction g_fn_pl_se_req_3d = nullptr;
         PS2Runtime::RecompiledFunction g_fn_snd_se_req_3d = nullptr;
         PS2Runtime::RecompiledFunction g_fn_play_voice = nullptr;
+        PS2Runtime::RecompiledFunction g_fn_check_pad = nullptr;
 
         inline uint32_t align_up_16(uint32_t n)
         {
@@ -315,6 +435,18 @@ namespace basara::boss_mod
             return v;
         }
 
+        inline int8_t read_s8(const uint8_t *rdram, uint32_t addr)
+        {
+            return static_cast<int8_t>(rdram[addr & PS2_RAM_MASK]);
+        }
+
+        inline float read_f32(const uint8_t *rdram, uint32_t addr)
+        {
+            float v = 0.0f;
+            std::memcpy(&v, rdram + (addr & PS2_RAM_MASK), sizeof(v));
+            return v;
+        }
+
         inline void write_u8(uint8_t *rdram, uint32_t addr, uint8_t v)
         {
             rdram[addr & PS2_RAM_MASK] = v;
@@ -326,6 +458,11 @@ namespace basara::boss_mod
         }
 
         inline void write_u32(uint8_t *rdram, uint32_t addr, uint32_t v)
+        {
+            std::memcpy(rdram + (addr & PS2_RAM_MASK), &v, sizeof(v));
+        }
+
+        inline void write_f32(uint8_t *rdram, uint32_t addr, float v)
         {
             std::memcpy(rdram + (addr & PS2_RAM_MASK), &v, sizeof(v));
         }
@@ -379,7 +516,22 @@ namespace basara::boss_mod
         {
             return std::clamp(g_boss_difficulty.load(std::memory_order_relaxed),
                               static_cast<int>(DIFF_EASY),
-                              static_cast<int>(DIFF_EXTREME));
+                              static_cast<int>(DIFF_MAXIMUM));
+        }
+
+        inline bool is_hard_or_higher(int diff)
+        {
+            return diff == DIFF_HARD || diff == DIFF_EXTREME || diff == DIFF_MAXIMUM;
+        }
+
+        inline bool is_extreme_or_maximum(int diff)
+        {
+            return diff == DIFF_EXTREME || diff == DIFF_MAXIMUM;
+        }
+
+        inline bool is_maximum_active()
+        {
+            return is_boss_mod_active() && (active_difficulty() == DIFF_MAXIMUM);
         }
 
         inline uint8_t get_drive_stock_cap_for_diff(int diff)
@@ -389,7 +541,343 @@ namespace basara::boss_mod
 
         inline bool is_kill_drive_blocked(int diff)
         {
-            return is_boss_mod_active() && (diff == DIFF_HARD || diff == DIFF_EXTREME);
+            return is_boss_mod_active() && is_hard_or_higher(diff);
+        }
+
+        inline bool is_protected_form_active(const uint8_t *rdram, uint32_t pl_addr)
+        {
+            const uint16_t pl_id = read_u16(rdram, pl_addr + OFF_PL_ID);
+            const uint32_t f7c8 = read_u32(rdram, pl_addr + OFF_FORM_FLAGS_7C8);
+            switch (pl_id)
+            {
+            case PL_ID_MASAMUNE:
+                return ((f7c8 & 0x00000004u) != 0u) && (read_u16(rdram, pl_addr + OFF_FORM_TIMER_B20) > 0u);
+            case PL_ID_NOBUNAGA:
+                return (f7c8 & 0x00000100u) != 0u;
+            case PL_ID_MITSUHIDE:
+                return (f7c8 & 0x00002000u) != 0u;
+            case PL_ID_RANMARU:
+                return (f7c8 & 0x00000020u) != 0u;
+            case PL_ID_MOTONARI:
+                return ((f7c8 & 0x00000020u) != 0u) && (read_u32(rdram, pl_addr + OFF_MOTONARI_TIMER_B2C) > 0u);
+            default:
+                return false;
+            }
+        }
+
+        // Clears the hit-taken flag (cPl + 0x6D0) strictly for protected form-change / buff states
+        // so hits and knockbacks do not cancel them early (matches Boss NPC roku_check parity).
+        inline void clear_hit_flag_if_protected_form(uint8_t *rdram, uint32_t pl_addr)
+        {
+            if (!is_boss_mod_active() || !g_form_change_no_hit_cancel.load(std::memory_order_relaxed))
+                return;
+            if (!is_human_player(rdram, pl_addr))
+                return;
+            if (!is_protected_form_active(rdram, pl_addr))
+                return;
+
+            write_u8(rdram, pl_addr + OFF_HIT_FLAG_6D0, 0u);
+        }
+
+        // Clears Masamune's Six-Claws guard-lock flag (cPl + 0x7B0 bit 0x40), matching Boss NPC Masamune.
+        inline void unlock_masamune_six_claws_guard(uint8_t *rdram, uint32_t pl_addr)
+        {
+            if (!is_boss_mod_active() || !g_masamune_six_claws_guard.load(std::memory_order_relaxed))
+                return;
+            if (!is_human_player(rdram, pl_addr))
+                return;
+            if (read_u16(rdram, pl_addr + OFF_PL_ID) != PL_ID_MASAMUNE)
+                return;
+            if ((read_u32(rdram, pl_addr + OFF_FORM_FLAGS_7C8) & 0x00000004u) == 0u)
+                return;
+
+            const uint32_t f7b0 = read_u32(rdram, pl_addr + OFF_STATUS_7B0);
+            if ((f7b0 & FLAG_GUARD_LOCK_7B0) != 0u)
+                write_u32(rdram, pl_addr + OFF_STATUS_7B0, f7b0 & ~FLAG_GUARD_LOCK_7B0);
+        }
+
+        inline float wrap_angle_pi(float a)
+        {
+            while (a > PI_F)
+                a -= 2.0f * PI_F;
+            while (a < -PI_F)
+                a += 2.0f * PI_F;
+            return a;
+        }
+
+        inline uint32_t get_active_camera_addr(const uint8_t *rdram)
+        {
+            const uint32_t cam_idx = read_u32(rdram, ADDR_GLOBAL_CAM_IDX);
+            if (cam_idx >= 4u)
+                return 0u;
+            const uint32_t cam_addr = read_u32(rdram, ADDR_GLOBAL_CAM_LIST + cam_idx * 4u);
+            return is_valid_guest_ptr(cam_addr, 0xD00u) ? cam_addr : 0u;
+        }
+
+        void reset_lock_on_state()
+        {
+            std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+            g_lock_on.active = false;
+            g_lock_on.owner_pl = 0u;
+            g_lock_on.target_enemy = 0u;
+            g_lock_on.target_tier = TARGET_TIER_SOLDIER;
+            g_lock_on.rstick_hold_frames = 0;
+            g_lock_on_hud = Lock_On_Hud_State{};
+        }
+
+        uint8_t classify_enemy_tier(const uint8_t *rdram, uint32_t enemy_addr)
+        {
+            const uint32_t flags_4f0 = read_u32(rdram, enemy_addr + OFF_FLAGS_4F0);
+            if ((flags_4f0 & FLAG_EM_BOSS_4F0) != 0u)
+                return TARGET_TIER_BOSS;
+            if ((flags_4f0 & FLAG_EM_OFFICER_4F0) != 0u)
+                return TARGET_TIER_OFFICER;
+
+            const uint32_t group_ptr = read_u32(rdram, enemy_addr + OFF_GROUP_INFO_PTR);
+            if (is_valid_guest_ptr(group_ptr, 0x48u))
+            {
+                const uint32_t leader_ptr = read_u32(rdram, group_ptr + OFF_GROUP_LEADER_PTR);
+                if ((leader_ptr & PS2_RAM_MASK) == (enemy_addr & PS2_RAM_MASK))
+                    return TARGET_TIER_OFFICER;
+            }
+            return TARGET_TIER_SOLDIER;
+        }
+
+        bool project_world_to_screen_norm(const uint8_t *rdram,
+                                          uint32_t cam_addr,
+                                          float wx,
+                                          float wy,
+                                          float wz,
+                                          float &sx_norm_out,
+                                          float &sy_norm_out)
+        {
+            sx_norm_out = 0.5f;
+            sy_norm_out = 0.5f;
+            if (!is_valid_guest_ptr(cam_addr, 0xD00u))
+                return false;
+
+            float m[16]{};
+            std::memcpy(m, rdram + ((cam_addr + CAM_OFF_SCREEN_MAT) & PS2_RAM_MASK), sizeof(m));
+
+            const float cx = m[0] * wx + m[4] * wy + m[8] * wz + m[12];
+            const float cy = m[1] * wx + m[5] * wy + m[9] * wz + m[13];
+            const float cw = m[3] * wx + m[7] * wy + m[11] * wz + m[15];
+            if (!(cw > 1.0f) || !std::isfinite(cw))
+                return false;
+
+            const float inv_w = 1.0f / cw;
+            const float sx_43 = ((cx * inv_w) - 1792.0f) / 512.0f;
+            const float sy_43 = ((cy * inv_w) - 1936.0f) / 224.0f;
+
+            // Match basaraProjMatrix_0x10D570 Hor+ widescreen & FOV scaling so reticle tracks dead-center in all aspects.
+            const float ws_scale = basara::settings::widescreenHorizontalScale();
+            const float fov_scale = basara::settings::cameraFovScale();
+            sx_norm_out = 0.5f + (sx_43 - 0.5f) * ws_scale * fov_scale;
+            sy_norm_out = 0.5f + (sy_43 - 0.5f) * fov_scale;
+            return std::isfinite(sx_norm_out) && std::isfinite(sy_norm_out);
+        }
+
+        bool is_valid_lock_target(const uint8_t *rdram,
+                                  uint32_t pl_addr,
+                                  uint32_t enemy_addr,
+                                  float max_range,
+                                  float &dist_out)
+        {
+            dist_out = 0.0f;
+            if (!is_valid_guest_ptr(enemy_addr, 0x7A0u))
+                return false;
+            if ((enemy_addr & PS2_RAM_MASK) == (pl_addr & PS2_RAM_MASK))
+                return false;
+
+            const uint32_t f798 = read_u32(rdram, enemy_addr + OFF_ENEMY_FLAGS_798);
+            if ((f798 & FLAG_ENEMY_INACTIVE_798) != 0u)
+                return false;
+
+            const uint32_t f4f0 = read_u32(rdram, enemy_addr + OFF_FLAGS_4F0);
+            if ((f4f0 & (FLAG_EM_SKIP_4F0 | FLAG_PLAYER_MASK)) != 0u)
+                return false;
+
+            if (read_u8(rdram, enemy_addr + OFF_UNTARGETABLE_69B) != 0u)
+                return false;
+
+            if (read_u8(rdram, enemy_addr + OFF_TEAM_500) == read_u8(rdram, pl_addr + OFF_TEAM_500))
+                return false;
+
+            const int32_t hp = read_s32(rdram, enemy_addr + OFF_HP);
+            if (hp <= 0)
+                return false;
+
+            const float dx = read_f32(rdram, enemy_addr + OFF_POS_X) - read_f32(rdram, pl_addr + OFF_POS_X);
+            const float dy = read_f32(rdram, enemy_addr + OFF_POS_Y) - read_f32(rdram, pl_addr + OFF_POS_Y);
+            const float dz = read_f32(rdram, enemy_addr + OFF_POS_Z) - read_f32(rdram, pl_addr + OFF_POS_Z);
+            const float dist_sq = dx * dx + dy * dy + dz * dz;
+            if (!(dist_sq <= max_range * max_range) || !std::isfinite(dist_sq))
+                return false;
+
+            dist_out = std::sqrt(dist_sq);
+            return true;
+        }
+
+        void collect_lock_candidates(const uint8_t *rdram,
+                                     uint32_t pl_addr,
+                                     uint32_t cam_addr,
+                                     float max_range,
+                                     std::vector<Lock_On_Candidate> &out)
+        {
+            out.clear();
+            const uint32_t cam_idx = read_u32(rdram, ADDR_GLOBAL_CAM_IDX);
+            const uint32_t head_slot = ADDR_GLOBAL_EM_CTRL + OFF_EM_CTRL_LIST_BASE + ((cam_idx & 3u) << 4u);
+            uint32_t node = read_u32(rdram, head_slot);
+
+            float eye_x = 0.0f;
+            float eye_z = 0.0f;
+            float fwd_x = 0.0f;
+            float fwd_z = 1.0f;
+            if (is_valid_guest_ptr(cam_addr, 0xD00u))
+            {
+                eye_x = read_f32(rdram, cam_addr + CAM_OFF_EYE_POS + 0u);
+                eye_z = read_f32(rdram, cam_addr + CAM_OFF_EYE_POS + 8u);
+                const float lx = read_f32(rdram, cam_addr + CAM_OFF_LOOK_AT + 0u);
+                const float lz = read_f32(rdram, cam_addr + CAM_OFF_LOOK_AT + 8u);
+                const float fx = lx - eye_x;
+                const float fz = lz - eye_z;
+                const float flen = std::sqrt(fx * fx + fz * fz);
+                if (flen > 0.001f)
+                {
+                    fwd_x = fx / flen;
+                    fwd_z = fz / flen;
+                }
+            }
+
+            for (uint32_t steps = 0u; steps < LOCK_ON_MAX_ENEMY_WALK && is_valid_guest_ptr(node, 16u); ++steps)
+            {
+                const uint32_t enemy_addr = read_u32(rdram, node);
+                const uint32_t next_node = read_u32(rdram, node + 8u);
+
+                float dist = 0.0f;
+                if (is_valid_lock_target(rdram, pl_addr, enemy_addr, max_range, dist))
+                {
+                    const float ex = read_f32(rdram, enemy_addr + OFF_POS_X);
+                    const float ey = read_f32(rdram, enemy_addr + OFF_POS_Y) + LOCK_ON_CHEST_Y_OFFSET;
+                    const float ez = read_f32(rdram, enemy_addr + OFF_POS_Z);
+
+                    float sx = 0.5f;
+                    float sy = 0.5f;
+                    const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
+                    const bool on_screen = in_front && (sx >= 0.02f && sx <= 0.98f && sy >= 0.02f && sy <= 0.98f);
+
+                    // Left-to-right horizontal ordering key relative to camera forward vector (handles off-screen cleanly).
+                    const float to_x = ex - eye_x;
+                    const float to_z = ez - eye_z;
+                    const float cross_y = fwd_z * to_x - fwd_x * to_z;
+                    const float dot_f = fwd_x * to_x + fwd_z * to_z;
+                    const float rel_angle = std::atan2(cross_y, dot_f);
+
+                    Lock_On_Candidate cand{};
+                    cand.enemy_addr = enemy_addr;
+                    cand.tier = classify_enemy_tier(rdram, enemy_addr);
+                    cand.dist = dist;
+                    cand.sx_norm = sx;
+                    cand.sy_norm = sy;
+                    cand.sort_key = on_screen ? (sx - 0.5f) : (rel_angle * 2.0f);
+                    cand.on_screen = on_screen;
+                    out.push_back(cand);
+                }
+
+                if (next_node == node)
+                    break;
+                node = next_node;
+            }
+        }
+
+        // Strict 3-tier priority target picker: Enemy Bosses (0) -> Officers (1) -> Normal Soldiers (2).
+        bool pick_priority_lock_target(const std::vector<Lock_On_Candidate> &candidates,
+                                       Lock_On_Candidate &best_out)
+        {
+            if (candidates.empty())
+                return false;
+
+            uint8_t best_tier = TARGET_TIER_SOLDIER;
+            for (const Lock_On_Candidate &c : candidates)
+            {
+                if (c.tier < best_tier)
+                    best_tier = c.tier;
+            }
+
+            bool found = false;
+            float best_score = 1e30f;
+            for (const Lock_On_Candidate &c : candidates)
+            {
+                if (c.tier != best_tier)
+                    continue;
+
+                const float center_pen = c.on_screen ? (std::fabs(c.sx_norm - 0.5f) * 900.0f) : 1400.0f;
+                const float score = c.dist + center_pen;
+                if (!found || score < best_score)
+                {
+                    best_score = score;
+                    best_out = c;
+                    found = true;
+                }
+            }
+            return found;
+        }
+
+        bool calibrate_camera_yaw_locked(const uint8_t *rdram, uint32_t cam_addr, Lock_On_State &ls)
+        {
+            const float eye_x = read_f32(rdram, cam_addr + CAM_OFF_EYE_POS + 0u);
+            const float eye_z = read_f32(rdram, cam_addr + CAM_OFF_EYE_POS + 8u);
+            const float lx = read_f32(rdram, cam_addr + CAM_OFF_LOOK_AT + 0u);
+            const float lz = read_f32(rdram, cam_addr + CAM_OFF_LOOK_AT + 8u);
+            const float fx = lx - eye_x;
+            const float fz = lz - eye_z;
+            if ((fx * fx + fz * fz) < 4.0f)
+                return ls.yaw_calibrated;
+
+            const float cur_yaw = read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
+            if (!std::isfinite(cur_yaw))
+                return ls.yaw_calibrated;
+
+            const float base_ang = std::atan2(fx, fz);
+            struct Conv
+            {
+                float sign;
+                float offset;
+            };
+            static constexpr Conv CONVS[4] = {
+                {1.0f, 0.0f},
+                {1.0f, PI_F},
+                {-1.0f, 0.0f},
+                {-1.0f, PI_F}};
+
+            float best_err = 1e9f;
+            Conv best_conv{1.0f, 0.0f};
+            for (const Conv &cv : CONVS)
+            {
+                const float pred = wrap_angle_pi(cv.sign * base_ang + cv.offset);
+                const float err = std::fabs(wrap_angle_pi(cur_yaw - pred));
+                if (err < best_err)
+                {
+                    best_err = err;
+                    best_conv = cv;
+                }
+            }
+
+            if (best_err < 0.35f)
+            {
+                ls.yaw_calibrated = true;
+                ls.yaw_sign = best_conv.sign;
+                ls.yaw_offset = best_conv.offset;
+            }
+            return ls.yaw_calibrated;
+        }
+
+        float compute_desired_yaw(const Lock_On_State &ls, float dx, float dz)
+        {
+            const float base_ang = std::atan2(dx, dz);
+            const float sign = ls.yaw_calibrated ? ls.yaw_sign : 1.0f;
+            const float offset = ls.yaw_calibrated ? ls.yaw_offset : 0.0f;
+            return wrap_angle_pi(sign * base_ang + offset);
         }
 
         inline void set_reg_u32(R5900Context *ctx, int reg, uint32_t val)
@@ -1365,6 +1853,8 @@ namespace basara::boss_mod
         // Hook 1: cGame::gameR1Title() @ 0x001AE290
         void hook_game_r1_title_0x1ae290(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            reset_lock_on_state();
+
             if (g_unlock_all_enabled.load(std::memory_order_relaxed) && !is_save_already_unlocked(rdram))
                 apply_unlock_all_internal(rdram);
 
@@ -1377,6 +1867,8 @@ namespace basara::boss_mod
         // Hook 2: cGame::gameR1PlayerSelect() @ 0x001AE398
         void hook_game_r1_player_select_0x1ae398(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
+            reset_lock_on_state();
+
             if (g_unlock_all_enabled.load(std::memory_order_relaxed) && !is_save_already_unlocked(rdram))
                 apply_unlock_all_internal(rdram);
 
@@ -1472,7 +1964,7 @@ namespace basara::boss_mod
             if (before_rno1 != ACTION_BASARA_DAMA && after_rno1 == ACTION_BASARA_DAMA)
             {
                 const int diff = active_difficulty();
-                if (diff == DIFF_HARD || diff == DIFF_EXTREME)
+                if (is_hard_or_higher(diff))
                 {
                     write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
                     write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
@@ -1504,7 +1996,9 @@ namespace basara::boss_mod
         }
 
         // Hook 8: cPl::plGaugeCalc() @ 0x001E8CE0
-        // In Hard and Extreme, starts steady Basara auto-recovery at HP <= 45% and doubles red-HP recovery speed.
+        // In Hard/Extreme: steady Basara auto-recovery at HP <= 45% + doubled red-HP speed.
+        // In Maximum: strictly freezes all Basara auto-fill (including vanilla Red-HP) during Battle Drive,
+        // and raises non-Drive low-HP auto-recovery threshold to HP <= 50% (accelerated further at Red HP).
         void hook_pl_gauge_calc_0x1e8ce0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_pl_gauge_calc)
@@ -1515,14 +2009,30 @@ namespace basara::boss_mod
 
             const uint32_t orig_ra = GPR_U32(ctx, 31);
             const uint32_t pl_addr = GPR_U32(ctx, 4);
+            const bool human = is_human_player(rdram, pl_addr);
+            const bool max_drive_freeze = human &&
+                                          is_maximum_active() &&
+                                          ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u);
+
+            const int32_t pre_basara = max_drive_freeze ? read_s32(rdram, pl_addr + OFF_BASARA_CUR) : 0;
+            const int32_t pre_ext = max_drive_freeze ? read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) : 0;
 
             g_orig_pl_gauge_calc(rdram, ctx, runtime);
 
-            if (ctx->pc != orig_ra || !is_boss_mod_active() || !is_human_player(rdram, pl_addr))
+            if (max_drive_freeze)
+            {
+                if (read_s32(rdram, pl_addr + OFF_BASARA_CUR) > pre_basara)
+                    write_u32(rdram, pl_addr + OFF_BASARA_CUR, static_cast<uint32_t>(std::max(0, pre_basara)));
+                if (read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) > pre_ext)
+                    write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, static_cast<uint32_t>(std::max(0, pre_ext)));
+                return;
+            }
+
+            if (ctx->pc != orig_ra || !is_boss_mod_active() || !human)
                 return;
 
             const int diff = active_difficulty();
-            if (diff != DIFF_HARD && diff != DIFF_EXTREME)
+            if (!is_hard_or_higher(diff))
                 return;
 
             if (is_player_dead(rdram, pl_addr))
@@ -1545,18 +2055,20 @@ namespace basara::boss_mod
             if (cur_hp <= 0 || max_hp <= 0)
                 return;
 
+            const int64_t low_hp_pct = (diff == DIFF_MAXIMUM) ? 50 : 45;
             if (cur_hp <= RED_HP_THRESHOLD)
             {
                 add_basara_sp_with_drive_check(rdram, ctx, runtime, pl_addr, AUTO_SP_RED_HP_BONUS);
             }
-            else if (static_cast<int64_t>(cur_hp) * 100 <= static_cast<int64_t>(max_hp) * 45)
+            else if (static_cast<int64_t>(cur_hp) * 100 <= static_cast<int64_t>(max_hp) * low_hp_pct)
             {
                 add_basara_sp_with_drive_check(rdram, ctx, runtime, pl_addr, AUTO_SP_LOW_HP_RATE);
             }
         }
 
         // Hook 9: cPl::spAdd(int) @ 0x001F9848
-        // Grants +1 Battle Drive stock on the rising edge when Basara Gauge becomes full, keeping Basara Gauge full.
+        // In Maximum, blocks all Basara Gauge gain while Battle Drive is active.
+        // Grants +1 Battle Drive stock on the rising edge when Basara Gauge becomes full.
         void hook_sp_add_0x1f9848(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_sp_add)
@@ -1567,8 +2079,17 @@ namespace basara::boss_mod
 
             const uint32_t orig_ra = GPR_U32(ctx, 31);
             const uint32_t pl_addr = GPR_U32(ctx, 4);
+            const bool human = is_human_player(rdram, pl_addr);
+
+            if (human && is_maximum_active() &&
+                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u))
+            {
+                ctx->pc = orig_ra;
+                return;
+            }
+
             const bool track_human = g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
-                                     is_human_player(rdram, pl_addr) &&
+                                     human &&
                                      !is_player_dead(rdram, pl_addr);
 
             int32_t before_basara = 0;
@@ -1602,8 +2123,9 @@ namespace basara::boss_mod
         }
 
         // Hook 10: cPl::sub_move() @ 0x001DBCD8
-        // Blocks Triangle buffering during active Boss Charge-Up, and in Extreme blocks Circle (Basara Art)
-        // while routing Circle presses to the taunt animation (r1_Provoke).
+        // Runs right before cPl::plCk() each frame: clears hit-cancel flag for protected forms,
+        // unlocks Masamune Six-Claws guarding, blocks Triangle buffering during Boss Charge-Up,
+        // and in Extreme/Maximum blocks Circle (Basara Art) while triggering Charge-Up fake-out.
         void hook_sub_move_0x1dbcd8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_sub_move)
@@ -1614,13 +2136,21 @@ namespace basara::boss_mod
 
             const uint32_t orig_ra = GPR_U32(ctx, 31);
             const uint32_t pl_addr = GPR_U32(ctx, 4);
+            if (is_human_player(rdram, pl_addr))
+            {
+                clear_hit_flag_if_protected_form(rdram, pl_addr);
+                unlock_masamune_six_claws_guard(rdram, pl_addr);
+            }
 
             g_orig_sub_move(rdram, ctx, runtime);
 
             if (ctx->pc != orig_ra || !is_human_player(rdram, pl_addr))
                 return;
 
-            const bool extreme_active = is_boss_mod_active() && (active_difficulty() == DIFF_EXTREME);
+            clear_hit_flag_if_protected_form(rdram, pl_addr);
+            unlock_masamune_six_claws_guard(rdram, pl_addr);
+
+            const bool extreme_active = is_boss_mod_active() && is_extreme_or_maximum(active_difficulty());
             const bool circle_pressed = extreme_active &&
                                         !is_player_dead(rdram, pl_addr) &&
                                         ((read_u32(rdram, pl_addr + OFF_PAD_TRIG) & PAD_MASK_BASARA) != 0u);
@@ -1643,7 +2173,7 @@ namespace basara::boss_mod
 
         // Hook 11: cPl::r0_move() @ 0x001DB760
         // Drives Boss Charge-Up interception, active-charge Triangle lock, Drive cap enforcement,
-        // and Extreme's strict Basara Art lockout + Circle taunt animation.
+        // Masamune Six-Claws guard unlock, Maximum Drive Basara clamp, and Extreme/Maximum Basara Art lockout.
         void hook_r0_move_0x1db760(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
         {
             if (!g_orig_r0_move)
@@ -1660,19 +2190,31 @@ namespace basara::boss_mod
             }
 
             enforce_drive_stock_cap(rdram, pl_addr);
+            clear_hit_flag_if_protected_form(rdram, pl_addr);
+            unlock_masamune_six_claws_guard(rdram, pl_addr);
 
             uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
             uint8_t cur_rno2 = read_u8(rdram, pl_addr + OFF_RNO2);
             const int diff = active_difficulty();
             const bool boss_active = is_boss_mod_active();
-            const bool extreme_active = boss_active && (diff == DIFF_EXTREME);
+            const bool extreme_active = boss_active && is_extreme_or_maximum(diff);
+            const bool maximum_active = boss_active && (diff == DIFF_MAXIMUM);
             const bool drive_active = (read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u;
             const bool in_death_anim = (cur_rno1 == ACTION_DIE_PROC || cur_rno1 == ACTION_FLY_DIE_PROC);
             const bool is_dead_state = is_player_dead(rdram, pl_addr) || in_death_anim;
 
+            // Maximum difficulty defensive clamp: guarantee zero Basara Gauge buildup during Battle Drive.
+            if (maximum_active && drive_active && !is_dead_state && cur_rno1 != ACTION_EVENT)
+            {
+                if (read_s32(rdram, pl_addr + OFF_BASARA_CUR) != 0)
+                    write_u32(rdram, pl_addr + OFF_BASARA_CUR, 0u);
+                if (read_s32(rdram, pl_addr + OFF_BASARA_EXT_CUR) != 0)
+                    write_u32(rdram, pl_addr + OFF_BASARA_EXT_CUR, 0u);
+            }
+
             // Unwind-safe per-frame gauge reconciliation + player defeat voice edge trigger:
             // Catches Basara-to-Drive grants even if cPl::spAdd unwound to the EE scheduler (e.g. during
-            // skills/SFX) or if an item/revive wrote 0x9B4 directly, and guarantees Hard/Extreme never
+            // skills/SFX) or if an item/revive wrote 0x9B4 directly, and guarantees Hard/Extreme/Maximum never
             // miss Drive->Basara drain or softlock at 100% Basara with 0 Drive stocks.
             // Death voice triggers strictly when entering ACTION_DIE_PROC (45) or ACTION_FLY_DIE_PROC (46),
             // never on HP <= 0 alone (respecting Basara 2's survival/revival safeguards).
@@ -1703,7 +2245,7 @@ namespace basara::boss_mod
                 }
                 else if (cur_rno1 != ACTION_EVENT)
                 {
-                    if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME))
+                    if (boss_active && is_hard_or_higher(diff))
                     {
                         const bool entered_drive_state = (cur_rno1 == ACTION_BASARA_DAMA && st.prev_rno1 != ACTION_BASARA_DAMA);
                         const bool entered_drive_flag = (drive_active && !st.prev_drive_active);
@@ -1722,7 +2264,8 @@ namespace basara::boss_mod
 
                     if (g_basara_full_grants_drive.load(std::memory_order_relaxed) &&
                         cur_rno1 != ACTION_SP_COMBO &&
-                        cur_rno1 != ACTION_BASARA_DAMA)
+                        cur_rno1 != ACTION_BASARA_DAMA &&
+                        !(maximum_active && drive_active))
                     {
                         const int32_t cur_basara = read_s32(rdram, pl_addr + OFF_BASARA_CUR);
                         const int32_t max_basara = read_s32(rdram, pl_addr + OFF_BASARA_MAX);
@@ -1744,7 +2287,7 @@ namespace basara::boss_mod
                                     need_drive_grant = true;
                                     mark_full_bar_granted = true;
                                 }
-                                else if (boss_active && (diff == DIFF_HARD || diff == DIFF_EXTREME) &&
+                                else if (boss_active && is_hard_or_higher(diff) &&
                                          !drive_active && cur_drive == 0u)
                                 {
                                     need_drive_grant = true;
@@ -1984,7 +2527,7 @@ namespace basara::boss_mod
             }
 
             suppress_skill_input_during_charge(rdram, pl_addr);
-            if (is_boss_mod_active() && active_difficulty() == DIFF_EXTREME)
+            if (is_boss_mod_active() && is_extreme_or_maximum(active_difficulty()))
                 suppress_basara_art_inputs(rdram, pl_addr);
 
             // Prevent re-initializing an already-running charge if anything reset rno2 to 0.
@@ -2072,7 +2615,7 @@ namespace basara::boss_mod
             if (after_rno1 == ACTION_WAIT)
             {
                 const bool extreme_block = is_boss_mod_active() &&
-                                           (active_difficulty() == DIFF_EXTREME) &&
+                                           is_extreme_or_maximum(active_difficulty()) &&
                                            (pending_rno1 == ACTION_SP_COMBO);
 
                 std::lock_guard<std::mutex> lock(g_state_mutex);
@@ -2142,6 +2685,512 @@ namespace basara::boss_mod
                 const uint32_t restored = (now_7a0 & ~FLAG_SUPER_ARMOR_7A0) | (saved_7a0 & FLAG_SUPER_ARMOR_7A0);
                 write_u32(rdram, pl_addr + OFF_STATUS_7A0, restored);
             }
+
+            // ckSuperArmor writes -1 to cPl + 0x6D0 on super-armor hits; clear it for protected forms.
+            if (ctx->pc == orig_ra)
+                clear_hit_flag_if_protected_form(rdram, pl_addr);
+        }
+
+        // Hook 14: cPl::Dm_ck() @ 0x001F6258
+        // Clears cPl + 0x6D0 right after taking a hit when the player is in a protected Boss-parity form/buff.
+        void hook_dm_ck_0x1f6258(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_dm_ck)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+
+            g_orig_dm_ck(rdram, ctx, runtime);
+
+            if (ctx->pc == orig_ra)
+                clear_hit_flag_if_protected_form(rdram, pl_addr);
+        }
+
+        // Hook 15: cPl::plResurrect_sub(int) @ 0x001FBD28
+        // In Maximum difficulty, disables Battle Drive's 0-HP survival safeguard so players can die during Drive.
+        // Equippable Revive items (cPl::plRevive @ 0x001FBC50) and non-Drive safeguards remain untouched.
+        void hook_pl_resurrect_sub_0x1fbd28(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+
+            if (is_maximum_active() &&
+                is_human_player(rdram, pl_addr) &&
+                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u) &&
+                (orig_ra == RA_DM_CK_DRIVE_RESURRECT || orig_ra == RA_DM_CK_ONESHOT_RESURRECT))
+            {
+                ctx->pc = orig_ra;
+                return;
+            }
+
+            if (g_orig_pl_resurrect_sub)
+                g_orig_pl_resurrect_sub(rdram, ctx, runtime);
+            else
+                ctx->pc = orig_ra;
+        }
+
+        // Hook 16: cPl::DmgCalc() @ 0x001F7650
+        // In Maximum difficulty, removes the human-only 0.25x Battle Drive incoming damage multiplier
+        // (matching Boss NPC incoming damage taken) by temporarily hiding FLAG_DRIVE_ACTIVE_7A8 during DmgCalc.
+        void hook_dmg_calc_0x1f7650(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_dmg_calc)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+            const bool strip_drive_dr = is_maximum_active() &&
+                                        is_human_player(rdram, pl_addr) &&
+                                        ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u);
+
+            struct Scoped_Drive_Flag_Restore
+            {
+                uint8_t *mem = nullptr;
+                uint32_t addr = 0u;
+                bool active = false;
+                ~Scoped_Drive_Flag_Restore()
+                {
+                    if (active && mem)
+                    {
+                        const uint32_t cur = read_u32(mem, addr + OFF_STATUS_7A8);
+                        write_u32(mem, addr + OFF_STATUS_7A8, cur | FLAG_DRIVE_ACTIVE_7A8);
+                    }
+                }
+            } guard{rdram, pl_addr, strip_drive_dr};
+
+            if (strip_drive_dr)
+            {
+                const uint32_t cur = read_u32(rdram, pl_addr + OFF_STATUS_7A8);
+                write_u32(rdram, pl_addr + OFF_STATUS_7A8, cur & ~FLAG_DRIVE_ACTIVE_7A8);
+            }
+
+            g_orig_dmg_calc(rdram, ctx, runtime);
+        }
+
+        // Hook 17: cPl::AddDmgToGauge(int) @ 0x001F7B30
+        // In Maximum difficulty, blocks getting-hit Basara Gauge gain while Battle Drive is active.
+        void hook_add_dmg_to_gauge_0x1f7b30(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+
+            if (is_maximum_active() &&
+                is_human_player(rdram, pl_addr) &&
+                ((read_u32(rdram, pl_addr + OFF_STATUS_7A8) & FLAG_DRIVE_ACTIVE_7A8) != 0u))
+            {
+                ctx->pc = orig_ra;
+                return;
+            }
+
+            if (g_orig_add_dmg_to_gauge)
+                g_orig_add_dmg_to_gauge(rdram, ctx, runtime);
+            else
+                ctx->pc = orig_ra;
+        }
+
+        // Hook 18: cPl::setPlPadData() @ 0x001EA9A0
+        // Handles Kingdom Hearts-style R2 Lock-On toggle, Right Stick hold break-out,
+        // D-Pad Left/Right target cycling (only while locked on), and combat facing alignment.
+        void hook_set_pl_pad_data_0x1ea9a0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_set_pl_pad_data)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t pl_addr = GPR_U32(ctx, 4);
+
+            g_orig_set_pl_pad_data(rdram, ctx, runtime);
+
+            if (ctx->pc != orig_ra || !is_human_player(rdram, pl_addr))
+                return;
+
+            // Only bind Lock-On controls to Player 1 (pad 0) to keep camera ownership clean.
+            const uint8_t pad_no = read_u8(rdram, pl_addr + OFF_PAD_NO);
+            if (pad_no != 0u)
+                return;
+
+            if (!g_lock_on_enabled.load(std::memory_order_relaxed))
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                if (g_lock_on.active)
+                {
+                    g_lock_on.active = false;
+                    g_lock_on.target_enemy = 0u;
+                    g_lock_on.rstick_hold_frames = 0;
+                    g_lock_on_hud = Lock_On_Hud_State{};
+                }
+                return;
+            }
+
+            const uint8_t cur_rno1 = read_u8(rdram, pl_addr + OFF_RNO1);
+            if (is_player_dead(rdram, pl_addr) || cur_rno1 == ACTION_EVENT)
+            {
+                reset_lock_on_state();
+                return;
+            }
+
+            uint32_t pad_held = read_u32(rdram, pl_addr + OFF_PAD_HELD);
+            uint32_t pad_trig = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
+            const bool r2_pressed = (pad_trig & PAD_MASK_R2) != 0u;
+
+            // Suppress native R2 action in battle while Lock-On is enabled so toggling never triggers evade/taunt.
+            if ((pad_held & PAD_MASK_R2) != 0u || (pad_trig & PAD_MASK_R2) != 0u)
+            {
+                pad_held &= ~PAD_MASK_R2;
+                pad_trig &= ~PAD_MASK_R2;
+                write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
+                write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig);
+            }
+
+            const uint32_t cam_addr = get_active_camera_addr(rdram);
+
+            // Toggle Lock-On on R2 press.
+            if (r2_pressed)
+            {
+                bool was_active = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    was_active = g_lock_on.active;
+                }
+
+                if (was_active)
+                {
+                    reset_lock_on_state();
+                    return;
+                }
+
+                std::vector<Lock_On_Candidate> cands;
+                collect_lock_candidates(rdram, pl_addr, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                Lock_On_Candidate best{};
+                if (pick_priority_lock_target(cands, best))
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    g_lock_on.active = true;
+                    g_lock_on.owner_pl = pl_addr & PS2_RAM_MASK;
+                    g_lock_on.target_enemy = best.enemy_addr;
+                    g_lock_on.target_tier = best.tier;
+                    g_lock_on.rstick_hold_frames = 0;
+                    ++g_lock_on.switch_seq;
+                }
+                return;
+            }
+
+            bool lock_active = false;
+            uint32_t cur_target = 0u;
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                lock_active = g_lock_on.active;
+                cur_target = g_lock_on.target_enemy;
+            }
+            if (!lock_active)
+                return;
+
+            // Right Stick hold break-out (~0.23s continuous hold releases Lock-On smoothly).
+            const uint32_t joy_ptr = read_u32(rdram, pl_addr + OFF_JOY_WORK_PTR);
+            int8_t joy_lx = 0;
+            if (is_valid_guest_ptr(joy_ptr, 0x50u))
+            {
+                joy_lx = read_s8(rdram, joy_ptr + OFF_JOY_LX);
+                const int rx = static_cast<int>(read_s8(rdram, joy_ptr + OFF_JOY_RX));
+                const int ry = static_cast<int>(read_s8(rdram, joy_ptr + OFF_JOY_RY));
+                const bool rstick_pushed = (std::abs(rx) >= LOCK_ON_RSTICK_THRESHOLD) ||
+                                           (std::abs(ry) >= LOCK_ON_RSTICK_THRESHOLD);
+
+                bool break_out = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    if (rstick_pushed)
+                    {
+                        ++g_lock_on.rstick_hold_frames;
+                        if (g_lock_on.rstick_hold_frames >= LOCK_ON_RSTICK_BREAK_FRAMES)
+                            break_out = true;
+                    }
+                    else
+                    {
+                        g_lock_on.rstick_hold_frames = 0;
+                    }
+                }
+                if (break_out)
+                {
+                    reset_lock_on_state();
+                    return;
+                }
+            }
+
+            // D-Pad Left / Right target cycling ONLY while locked on (uses engine cPadCheck to separate from Left Stick).
+            if (g_fn_check_pad)
+            {
+                const bool dpad_left_trig = call_guest_helper_ret(rdram, ctx, runtime,
+                                                                  g_fn_check_pad, ADDR_CHECK_PAD,
+                                                                  ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_LEFT, 0u, pad_no) != 0u;
+                const bool dpad_right_trig = call_guest_helper_ret(rdram, ctx, runtime,
+                                                                   g_fn_check_pad, ADDR_CHECK_PAD,
+                                                                   ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_RIGHT, 0u, pad_no) != 0u;
+                const bool dpad_left_held = call_guest_helper_ret(rdram, ctx, runtime,
+                                                                  g_fn_check_pad, ADDR_CHECK_PAD,
+                                                                  ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_LEFT, 1u, pad_no) != 0u;
+                const bool dpad_right_held = call_guest_helper_ret(rdram, ctx, runtime,
+                                                                   g_fn_check_pad, ADDR_CHECK_PAD,
+                                                                   ADDR_GLOBAL_PAD_CHECK, PAD_MEANING_RIGHT, 1u, pad_no) != 0u;
+
+                // Suppress D-Pad horizontal movement bits only if Left Stick is not actively pushing that direction.
+                bool pad_modified = false;
+                if (dpad_left_held && joy_lx >= -100)
+                {
+                    pad_held &= ~PAD_MASK_DPAD_LEFT;
+                    pad_trig &= ~PAD_MASK_DPAD_LEFT;
+                    pad_modified = true;
+                }
+                if (dpad_right_held && joy_lx <= 100)
+                {
+                    pad_held &= ~PAD_MASK_DPAD_RIGHT;
+                    pad_trig &= ~PAD_MASK_DPAD_RIGHT;
+                    pad_modified = true;
+                }
+                if (pad_modified)
+                {
+                    write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
+                    write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig);
+                }
+
+                const int cycle_dir = dpad_right_trig ? 1 : (dpad_left_trig ? -1 : 0);
+                if (cycle_dir != 0)
+                {
+                    std::vector<Lock_On_Candidate> cands;
+                    collect_lock_candidates(rdram, pl_addr, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                    if (!cands.empty())
+                    {
+                        std::sort(cands.begin(), cands.end(),
+                                  [](const Lock_On_Candidate &a, const Lock_On_Candidate &b)
+                                  {
+                                      if (a.sort_key != b.sort_key)
+                                          return a.sort_key < b.sort_key;
+                                      return a.enemy_addr < b.enemy_addr;
+                                  });
+
+                        size_t cur_idx = cands.size();
+                        for (size_t i = 0u; i < cands.size(); ++i)
+                        {
+                            if ((cands[i].enemy_addr & PS2_RAM_MASK) == (cur_target & PS2_RAM_MASK))
+                            {
+                                cur_idx = i;
+                                break;
+                            }
+                        }
+
+                        size_t next_idx = 0u;
+                        if (cur_idx < cands.size())
+                        {
+                            const int n = static_cast<int>(cands.size());
+                            next_idx = static_cast<size_t>((static_cast<int>(cur_idx) + cycle_dir + n) % n);
+                        }
+                        else
+                        {
+                            next_idx = (cycle_dir > 0) ? 0u : (cands.size() - 1u);
+                        }
+
+                        const Lock_On_Candidate &picked = cands[next_idx];
+                        cur_target = picked.enemy_addr;
+                        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                        if (g_lock_on.active)
+                        {
+                            g_lock_on.target_enemy = picked.enemy_addr;
+                            g_lock_on.target_tier = picked.tier;
+                            ++g_lock_on.switch_seq;
+                        }
+                    }
+                }
+            }
+
+            // Gently align player combat facing toward locked target on attack / skill / Basara button press.
+            float dist_chk = 0.0f;
+            if ((pad_trig & PAD_MASK_ATTACK_TRIG) != 0u &&
+                is_valid_lock_target(rdram, pl_addr, cur_target, LOCK_ON_LEASH_RANGE, dist_chk))
+            {
+                const float dx = read_f32(rdram, cur_target + OFF_POS_X) - read_f32(rdram, pl_addr + OFF_POS_X);
+                const float dz = read_f32(rdram, cur_target + OFF_POS_Z) - read_f32(rdram, pl_addr + OFF_POS_Z);
+                if ((dx * dx + dz * dz) > 4.0f)
+                {
+                    Lock_On_State snap{};
+                    {
+                        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                        snap = g_lock_on;
+                    }
+                    if (snap.yaw_calibrated)
+                        write_f32(rdram, pl_addr + OFF_ROT_Y, compute_desired_yaw(snap, dx, dz));
+                }
+            }
+        }
+
+        // Hook 19: cCamera::Set_ViewPosition() @ 0x0010BFF8
+        // Smoothly steers camera yaw (cam + 0xB14) toward the locked-on enemy right before the engine
+        // computes camera eye position at 0x0010CBAC (preserving native wall collision).
+        void hook_camera_set_view_pos_0x10bff8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
+                is_valid_guest_ptr(cam_addr, 0xD00u) &&
+                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK) &&
+                read_u32(rdram, cam_addr + CAM_OFF_MODE_C5C) == 0u)
+            {
+                Lock_On_State snap{};
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
+                    snap = g_lock_on;
+                }
+
+                float dist = 0.0f;
+                if (snap.active &&
+                    snap.yaw_calibrated &&
+                    is_human_player(rdram, snap.owner_pl) &&
+                    is_valid_lock_target(rdram, snap.owner_pl, snap.target_enemy, LOCK_ON_LEASH_RANGE, dist))
+                {
+                    const float px = read_f32(rdram, snap.owner_pl + OFF_POS_X);
+                    const float pz = read_f32(rdram, snap.owner_pl + OFF_POS_Z);
+                    const float ex = read_f32(rdram, snap.target_enemy + OFF_POS_X);
+                    const float ez = read_f32(rdram, snap.target_enemy + OFF_POS_Z);
+                    const float dx = ex - px;
+                    const float dz = ez - pz;
+
+                    if ((dx * dx + dz * dz) > 16.0f)
+                    {
+                        const float cur_yaw = read_f32(rdram, cam_addr + CAM_OFF_ROT_Y);
+                        const float desired_yaw = compute_desired_yaw(snap, dx, dz);
+                        if (std::isfinite(cur_yaw) && std::isfinite(desired_yaw))
+                        {
+                            const float diff = wrap_angle_pi(desired_yaw - cur_yaw);
+                            const float step = std::clamp(diff * LOCK_ON_CAM_LERP,
+                                                          -LOCK_ON_CAM_MAX_STEP,
+                                                          LOCK_ON_CAM_MAX_STEP);
+                            write_f32(rdram, cam_addr + CAM_OFF_ROT_Y, wrap_angle_pi(cur_yaw + step));
+                        }
+                    }
+                }
+            }
+
+            if (g_orig_camera_set_view_pos)
+                g_orig_camera_set_view_pos(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 20: cCamera::update() @ 0x0010BEF0
+        // Validates/auto-reacquires the locked-on enemy (Boss -> Officer -> Soldier priority),
+        // projects the target's 3D world chest position into normalized 2D screen space, and publishes HUD state.
+        void hook_camera_update_0x10bef0(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            if (!g_orig_camera_update)
+            {
+                ctx->pc = GPR_U32(ctx, 31);
+                return;
+            }
+
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+
+            g_orig_camera_update(rdram, ctx, runtime);
+
+            if (ctx->pc != orig_ra || !is_valid_guest_ptr(cam_addr, 0xD00u))
+                return;
+            if ((cam_addr & PS2_RAM_MASK) != (get_active_camera_addr(rdram) & PS2_RAM_MASK))
+                return;
+
+            if (!g_lock_on_enabled.load(std::memory_order_relaxed))
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                if (g_lock_on.active || g_lock_on_hud.active)
+                {
+                    g_lock_on.active = false;
+                    g_lock_on.target_enemy = 0u;
+                    g_lock_on_hud = Lock_On_Hud_State{};
+                }
+                return;
+            }
+
+            Lock_On_State snap{};
+            {
+                std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                calibrate_camera_yaw_locked(rdram, cam_addr, g_lock_on);
+                snap = g_lock_on;
+            }
+            if (!snap.active)
+                return;
+
+            if (!is_human_player(rdram, snap.owner_pl) ||
+                is_player_dead(rdram, snap.owner_pl) ||
+                read_u8(rdram, snap.owner_pl + OFF_RNO1) == ACTION_EVENT)
+            {
+                reset_lock_on_state();
+                return;
+            }
+
+            uint32_t target = snap.target_enemy;
+            uint8_t tier = snap.target_tier;
+            uint32_t sw_seq = snap.switch_seq;
+            float dist = 0.0f;
+
+            // If target died, despawned, or left leash range, auto-reacquire by Boss -> Officer -> Soldier priority.
+            if (!is_valid_lock_target(rdram, snap.owner_pl, target, LOCK_ON_LEASH_RANGE, dist))
+            {
+                std::vector<Lock_On_Candidate> cands;
+                collect_lock_candidates(rdram, snap.owner_pl, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                Lock_On_Candidate next_best{};
+                if (!pick_priority_lock_target(cands, next_best))
+                {
+                    reset_lock_on_state();
+                    return;
+                }
+                target = next_best.enemy_addr;
+                tier = next_best.tier;
+                dist = next_best.dist;
+                ++sw_seq;
+            }
+            else
+            {
+                tier = classify_enemy_tier(rdram, target);
+            }
+
+            const float ex = read_f32(rdram, target + OFF_POS_X);
+            const float ey = read_f32(rdram, target + OFF_POS_Y) + LOCK_ON_CHEST_Y_OFFSET;
+            const float ez = read_f32(rdram, target + OFF_POS_Z);
+
+            float sx = 0.5f;
+            float sy = 0.5f;
+            const bool in_front = project_world_to_screen_norm(rdram, cam_addr, ex, ey, ez, sx, sy);
+            const bool on_screen = in_front && (sx >= -0.05f && sx <= 1.05f && sy >= -0.05f && sy <= 1.05f);
+
+            const int32_t hp = read_s32(rdram, target + OFF_HP);
+            const int32_t max_hp = std::max(1, read_s32(rdram, target + OFF_HP_MAX));
+            const float hp_ratio = std::clamp(static_cast<float>(hp) / static_cast<float>(max_hp), 0.0f, 1.0f);
+
+            std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+            if (!g_lock_on.active)
+                return;
+
+            g_lock_on.target_enemy = target;
+            g_lock_on.target_tier = tier;
+            g_lock_on.switch_seq = sw_seq;
+            ++g_lock_on.frame_counter;
+
+            g_lock_on_hud.active = true;
+            g_lock_on_hud.on_screen = on_screen;
+            g_lock_on_hud.screen_x_norm = sx;
+            g_lock_on_hud.screen_y_norm = sy;
+            g_lock_on_hud.distance = dist;
+            g_lock_on_hud.hp_ratio = hp_ratio;
+            g_lock_on_hud.target_tier = tier;
+            g_lock_on_hud.switch_seq = sw_seq;
+            g_lock_on_hud.update_frame = g_lock_on.frame_counter;
         }
 
         std::string trim_ascii(std::string s)
@@ -2183,10 +3232,16 @@ namespace basara::boss_mod
                     cfg.boss_charge_enabled = (iv != 0);
                 else if (key == "hyper_armor_enabled")
                     cfg.hyper_armor_enabled = (iv != 0);
+                else if (key == "form_change_no_hit_cancel")
+                    cfg.form_change_no_hit_cancel = (iv != 0);
+                else if (key == "masamune_six_claws_guard")
+                    cfg.masamune_six_claws_guard = (iv != 0);
+                else if (key == "lock_on_enabled")
+                    cfg.lock_on_enabled = (iv != 0);
                 else if (key == "unlock_all_enabled")
                     cfg.unlock_all_enabled = (iv != 0);
                 else if (key == "boss_difficulty")
-                    cfg.boss_difficulty = std::clamp(iv, static_cast<int>(DIFF_EASY), static_cast<int>(DIFF_EXTREME));
+                    cfg.boss_difficulty = std::clamp(iv, static_cast<int>(DIFF_EASY), static_cast<int>(DIFF_MAXIMUM));
                 else if (key == "charge_duration_frames")
                     cfg.charge_duration_frames = std::clamp(iv, 6, 120);
                 else if (key == "voice_mode")
@@ -2207,10 +3262,13 @@ namespace basara::boss_mod
             return;
 
         out << "# Sengoku Basara 2: Heroes - Boss Mode Mod (by Schryzon)\n";
-        out << "# boss_difficulty: 0=Easy, 1=Normal, 2=Hard, 3=Extreme (True Boss NPC)\n";
+        out << "# boss_difficulty: 0=Easy, 1=Normal, 2=Hard, 3=Extreme (True Boss), 4=Maximum\n";
         out << "basara_full_grants_drive=" << (cfg.basara_full_grants_drive ? 1 : 0) << "\n";
         out << "boss_charge_enabled=" << (cfg.boss_charge_enabled ? 1 : 0) << "\n";
         out << "hyper_armor_enabled=" << (cfg.hyper_armor_enabled ? 1 : 0) << "\n";
+        out << "form_change_no_hit_cancel=" << (cfg.form_change_no_hit_cancel ? 1 : 0) << "\n";
+        out << "masamune_six_claws_guard=" << (cfg.masamune_six_claws_guard ? 1 : 0) << "\n";
+        out << "lock_on_enabled=" << (cfg.lock_on_enabled ? 1 : 0) << "\n";
         out << "unlock_all_enabled=" << (cfg.unlock_all_enabled ? 1 : 0) << "\n";
         out << "boss_difficulty=" << cfg.boss_difficulty << "\n";
         out << "charge_duration_frames=" << cfg.charge_duration_frames << "\n";
@@ -2229,6 +3287,9 @@ namespace basara::boss_mod
         cfg.basara_full_grants_drive = g_basara_full_grants_drive.load(std::memory_order_relaxed);
         cfg.boss_charge_enabled = g_boss_charge_enabled.load(std::memory_order_relaxed);
         cfg.hyper_armor_enabled = g_hyper_armor_enabled.load(std::memory_order_relaxed);
+        cfg.form_change_no_hit_cancel = g_form_change_no_hit_cancel.load(std::memory_order_relaxed);
+        cfg.masamune_six_claws_guard = g_masamune_six_claws_guard.load(std::memory_order_relaxed);
+        cfg.lock_on_enabled = g_lock_on_enabled.load(std::memory_order_relaxed);
         cfg.unlock_all_enabled = g_unlock_all_enabled.load(std::memory_order_relaxed);
         cfg.boss_difficulty = g_boss_difficulty.load(std::memory_order_relaxed);
         cfg.charge_duration_frames = g_charge_duration_frames.load(std::memory_order_relaxed);
@@ -2242,15 +3303,21 @@ namespace basara::boss_mod
         const int old_diff = g_boss_difficulty.load(std::memory_order_relaxed);
         const int clamped_diff = std::clamp(cfg.boss_difficulty,
                                             static_cast<int>(DIFF_EASY),
-                                            static_cast<int>(DIFF_EXTREME));
+                                            static_cast<int>(DIFF_MAXIMUM));
 
         g_basara_full_grants_drive.store(cfg.basara_full_grants_drive, std::memory_order_relaxed);
         g_boss_charge_enabled.store(cfg.boss_charge_enabled, std::memory_order_relaxed);
         g_hyper_armor_enabled.store(cfg.hyper_armor_enabled, std::memory_order_relaxed);
+        g_form_change_no_hit_cancel.store(cfg.form_change_no_hit_cancel, std::memory_order_relaxed);
+        g_masamune_six_claws_guard.store(cfg.masamune_six_claws_guard, std::memory_order_relaxed);
+        g_lock_on_enabled.store(cfg.lock_on_enabled, std::memory_order_relaxed);
         g_unlock_all_enabled.store(cfg.unlock_all_enabled, std::memory_order_relaxed);
         g_boss_difficulty.store(clamped_diff, std::memory_order_relaxed);
         g_charge_duration_frames.store(std::clamp(cfg.charge_duration_frames, 6, 120), std::memory_order_relaxed);
         g_voice_mode.store(std::clamp(cfg.voice_mode, 0, 2), std::memory_order_relaxed);
+
+        if (!cfg.lock_on_enabled)
+            reset_lock_on_state();
 
         const bool now_active = is_boss_mod_active();
         if (now_active && (!was_active || clamped_diff != old_diff))
@@ -2275,6 +3342,8 @@ namespace basara::boss_mod
             return "Hard";
         case DIFF_EXTREME:
             return "Extreme";
+        case DIFF_MAXIMUM:
+            return "Maximum";
         default:
             return "Normal";
         }
@@ -2295,6 +3364,12 @@ namespace basara::boss_mod
         t.unlock_all_applied_count = g_unlock_all_applied_count.load(std::memory_order_relaxed);
         t.hooked_count = g_hooked_count.load(std::memory_order_relaxed);
         return t;
+    }
+
+    Lock_On_Hud_State get_lock_on_hud_state()
+    {
+        std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+        return g_lock_on_hud;
     }
 
     bool apply_unlock_all_now(uint8_t *rdram)
@@ -2380,6 +3455,7 @@ namespace basara::boss_mod
             g_active_host_voices.clear();
             g_active_host_voice_count.store(0u, std::memory_order_release);
         }
+        reset_lock_on_state();
 
         // Resolve pure static helper targets.
         g_fn_get_p_room = lookup_orig_fn(ADDR_GET_P_ROOM);
@@ -2390,6 +3466,7 @@ namespace basara::boss_mod
         g_fn_pl_se_req_3d = lookup_orig_fn(ADDR_PL_SE_REQ_3D);
         g_fn_snd_se_req_3d = lookup_orig_fn(ADDR_SND_SE_REQ_3D);
         g_fn_play_voice = lookup_orig_fn(ADDR_PLAY_VOICE);
+        g_fn_check_pad = lookup_orig_fn(ADDR_CHECK_PAD);
 
         int hooked = 0;
         auto bind_hook = [&](uint32_t pc,
@@ -2414,9 +3491,16 @@ namespace basara::boss_mod
         bind_hook(ADDR_R0_MOVE, g_orig_r0_move, &hook_r0_move_0x1db760);
         bind_hook(ADDR_R1_TAME, g_orig_r1_tame, &hook_r1_tame_0x1e3048);
         bind_hook(ADDR_CK_SUPER_ARMOR, g_orig_ck_super_armor, &hook_ck_super_armor_0x1f7ff8);
+        bind_hook(ADDR_DM_CK, g_orig_dm_ck, &hook_dm_ck_0x1f6258);
+        bind_hook(ADDR_PL_RESURRECT_SUB, g_orig_pl_resurrect_sub, &hook_pl_resurrect_sub_0x1fbd28);
+        bind_hook(ADDR_DMG_CALC, g_orig_dmg_calc, &hook_dmg_calc_0x1f7650);
+        bind_hook(ADDR_ADD_DMG_TO_GAUGE, g_orig_add_dmg_to_gauge, &hook_add_dmg_to_gauge_0x1f7b30);
+        bind_hook(ADDR_SET_PL_PAD_DATA, g_orig_set_pl_pad_data, &hook_set_pl_pad_data_0x1ea9a0);
+        bind_hook(ADDR_CAMERA_SET_VIEW_POS, g_orig_camera_set_view_pos, &hook_camera_set_view_pos_0x10bff8);
+        bind_hook(ADDR_CAMERA_UPDATE, g_orig_camera_update, &hook_camera_update_0x10bef0);
 
         g_hooked_count.store(static_cast<uint32_t>(hooked), std::memory_order_relaxed);
-        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/13 hooks"
+        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/20 hooks"
                   << " (diff=" << get_difficulty_name(active_difficulty())
                   << ", helpers: alloc=" << (g_fn_mem_alloc ? "ok" : "miss")
                   << ", mtnReloc=" << (g_fn_mtn_offset_to_phys ? "ok" : "miss")
@@ -2425,7 +3509,8 @@ namespace basara::boss_mod
                   << ", delEff=" << (g_fn_del_atk_effect ? "ok" : "miss")
                   << ", plSe=" << (g_fn_pl_se_req_3d ? "ok" : "miss")
                   << ", sndSe=" << (g_fn_snd_se_req_3d ? "ok" : "miss")
-                  << ", voice=" << (g_fn_play_voice ? "ok" : "miss") << ")"
+                  << ", voice=" << (g_fn_play_voice ? "ok" : "miss")
+                  << ", pad=" << (g_fn_check_pad ? "ok" : "miss") << ")"
                   << std::endl;
         return hooked;
     }

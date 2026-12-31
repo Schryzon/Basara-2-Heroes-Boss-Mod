@@ -20,7 +20,7 @@ All controls can be customized freely for keyboard, mouse, and gamepads without 
 | **Guard / Center Camera** | `L1` | `Q` | — |
 | **Unique Skill / Dash** | `R1` | `E` | — |
 | **Sengoku Drive** | `L2` | `Left Shift` | — |
-| **Evade / Taunt** | `R2` | `Right Shift` | — |
+| **Evade / Taunt (or Lock-On Toggle)** | `R2` | `Right Shift` | — |
 | **Pause** | `Start` | `Enter` | — |
 | **Tactical Map** | `Select` | `Tab` | — |
 
@@ -40,7 +40,7 @@ All controls can be customized freely for keyboard, mouse, and gamepads without 
 | **Guard / Center Camera** | `LB` (Left Bumper) | `L1` |
 | **Unique Skill / Dash** | `RB` (Right Bumper) | `R1` |
 | **Sengoku Drive** | `LT` (Left Trigger) | `L2` |
-| **Evade / Taunt** | `RT` (Right Trigger) | `R2` |
+| **Evade / Taunt (or Lock-On Toggle)** | `RT` (Right Trigger) | `R2` |
 | **Pause** | `Menu` / `Start` | `Start` |
 | **Tactical Map** | `View` / `Back` | `Select` |
 | **Left / Right Stick Click** | `LS` / `RS` | `L3` / `R3` |
@@ -60,7 +60,19 @@ All controls can be customized freely for keyboard, mouse, and gamepads without 
 
 ---
 
-## ⚙️ Settings Panel / Panel Pengaturan In-Game
+## Camera Lock-On Controls (Boss Mode Fork)
+
+When **Enable R2 Lock-On Mode** is turned on in `F1 -> Boss Mode` (enabled by default):
+
+- **`R2` (`RT` / `Right Shift`):** Press once in battle to lock onto the highest-priority target in range (**Enemy Bosses first**, then **Officers**, then **Normal Soldiers**). Press `R2` again to unlock.
+- **`D-Pad Left` / `D-Pad Right` (while locked on):** Cycles cleanly across nearby enemies left-to-right on screen without affecting Left Stick movement or menu navigation.
+- **Hold `Right Stick` briefly (while locked on):** Holding the camera stick for ~0.25s breaks out of Lock-On smoothly to resume manual camera control.
+
+*(Saat **Lock-On R2** aktif di `F1 -> Boss Mode`: tekan **`R2`** untuk mengunci/melepas target dengan prioritas Boss -> Perwira -> Prajurit, gunakan **`D-Pad Kiri/Kanan`** saat terkunci untuk berganti target tanpa mengganggu stik kiri maupun menu, atau tahan **Analog Kanan** sesaat untuk melepas kunci kamera.)*
+
+---
+
+## Settings Panel / Panel Pengaturan In-Game
 
 - **Keyboard:** Press **`F1`** at any time during gameplay.
 - **Gamepad:** Press **`Select + Start`** together.

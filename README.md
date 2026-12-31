@@ -2,9 +2,9 @@
 
 > **Community Fork Notice / Pemberitahuan Fork Komunitas (GPL-3.0)**
 >
-> **EN:** This is an unofficial community fork maintained by **[Schryzon](https://github.com/Schryzon)** based on the original native PC port and localization created by **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (built on `PS2Recomp`). All upstream port engineering, launcher tools, and English/Indonesian translations remain credited to **krixsan** and upstream contributors. This fork adds **Boss Mode** (with 4 challenge difficulties), authentic boss charge-up animations and voices on every stage, authentic defeat voices on player death, a refreshed **Sengoku-themed `F1` menu**, a battle CPU performance boost, and a fix for the **Free Battle preparation black screen**, remaining 100% free and open-source under **GNU GPL-3.0**.
+> **EN:** This is an unofficial community fork maintained by **[Schryzon](https://github.com/Schryzon)** based on the original native PC port and localization created by **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (built on `PS2Recomp`). All upstream port engineering, launcher tools, and English/Indonesian translations remain credited to **krixsan** and upstream contributors. This fork adds **Boss Mode** (with 5 challenge difficulties including **Maximum**), Boss NPC form-change parity (War Dance & Six-Claws guarding), Kingdom Hearts-style **`R2` Lock-On** with D-Pad cycling, authentic boss charge-up animations and voices on every stage, authentic defeat voices on player death, a refreshed **Sengoku-themed `F1` menu**, a battle CPU performance boost, and a fix for the **Free Battle preparation black screen**, remaining 100% free and open-source under **GNU GPL-3.0**.
 >
-> **ID:** Repositori ini adalah fork komunitas tidak resmi yang dikelola oleh **[Schryzon](https://github.com/Schryzon)** berdasarkan port PC native dan lokalisasi asli karya **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (berbasis `PS2Recomp`). Seluruh rekayasa port asli, launcher, dan terjemahan EN/ID tetap merupakan karya **krixsan** dan kontributor upstream. Fork ini menambahkan **Boss Mode** (dengan 4 tingkat kesulitan), animasi & suara charge boss asli di semua stage, suara kekalahan asli saat pemain gugur, desain ulang **menu `F1` bertema Sengoku**, peningkatan performa CPU di pertempuran, serta perbaikan layar hitam **persiapan Free Battle**, tetap 100% gratis di bawah lisensi **GNU GPL-3.0**.
+> **ID:** Repositori ini adalah fork komunitas tidak resmi yang dikelola oleh **[Schryzon](https://github.com/Schryzon)** berdasarkan port PC native dan lokalisasi asli karya **[krixsan](https://github.com/krixsan/Sengoku-Basara-2-Heroes-Port-PC)** (berbasis `PS2Recomp`). Seluruh rekayasa port asli, launcher, dan terjemahan EN/ID tetap merupakan karya **krixsan** dan kontributor upstream. Fork ini menambahkan **Boss Mode** (dengan 5 tingkat kesulitan termasuk **Maximum**), paritas mode transformasi boss (War Dance & guard Six Claws), **Lock-On kamera `R2`** gaya Kingdom Hearts dengan pergantian target D-Pad, animasi & suara charge boss asli di semua stage, suara kekalahan asli saat pemain gugur, desain ulang **menu `F1` bertema Sengoku**, peningkatan performa CPU di pertempuran, serta perbaikan layar hitam **persiapan Free Battle**, tetap 100% gratis di bawah lisensi **GNU GPL-3.0**.
 
 <a href="https://recomplauncher.com"><picture><source media="(prefers-color-scheme: dark)" srcset="https://recomplauncher.com/assets/press/launcher/badge-light.svg"><img alt="Get it on RecompLauncher" src="https://recomplauncher.com/assets/press/launcher/badge-dark.svg" height="48"></picture></a>
 
@@ -20,22 +20,25 @@
 
 ## Boss Mode Fork Features (by Schryzon)
 
-Play *Sengoku Basara 2: Heroes* as if your character were an enemy warlord boss — complete with authentic boss charge-ups, glowing auras, battle cries, hyper-armor, defeat lines, and four challenge difficulties built for both casual play and new speedrun categories. Press **`F1`** anytime in-game and open the **Boss Mode** tab to switch difficulties or adjust options live (all changes save automatically to `boss_mod.ini`).
+Play *Sengoku Basara 2: Heroes* as if your character were an enemy warlord boss — complete with authentic boss charge-ups, glowing auras, battle cries, hyper-armor, defeat lines, Boss NPC form-change rules, Kingdom Hearts-style `R2` Lock-On, and five challenge difficulties built for both casual play and new speedrun categories. Press **`F1`** anytime in-game and open the **Boss Mode** tab to switch difficulties or adjust options live (all changes save automatically to `boss_mod.ini`).
 
-### Four Boss Mode Difficulties
+### Five Boss Mode Difficulties
 
-| Difficulty | Max Battle Drive Stocks | How You Gain Battle Drive | Basara Art vs. Battle Drive | Low-HP Basara Auto-Refill |
+| Difficulty | Max Battle Drive Stocks | How You Gain Battle Drive | Basara Art vs. Battle Drive | Special Boss Rules & Low-HP Auto-Refill |
 |---|---|---|---|---|
-| **Easy** | 3 | Kills or full Basara Gauge | Independent (using one does not drain the other) | Standard game behavior |
-| **Normal** *(Default)* | 1 | Kills or full Basara Gauge | Independent (using one does not drain the other) | Standard game behavior |
-| **Hard** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | Shared *(using either drains the other)* | Starts at 45% HP or lower; speeds up at Red HP |
-| **Extreme (True Boss)** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked** *(Circle triggers a Boss Charge-Up pose and battle cry without firing Basara Art)*; Battle Drive drains Basara Gauge | Starts at 45% HP or lower; speeds up at Red HP |
+| **Easy** | 3 | Kills or full Basara Gauge | Independent *(using one does not drain the other)* | Standard game behavior |
+| **Normal** *(Default)* | 1 | Kills or full Basara Gauge | Independent *(using one does not drain the other)* | Standard game behavior |
+| **Hard** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | Shared *(using either drains the other)* | Auto-refill starts at `<= 45%` HP; speeds up at Red HP |
+| **Extreme (True Boss)** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked** *(Circle performs a Boss Charge-Up fake-out cry)*; Drive drains Basara | Auto-refill starts at `<= 45%` HP; speeds up at Red HP |
+| **Maximum** | 1 | Full Basara Gauge only *(kills do not grant Drive)* | **Basara Art is locked**; Drive drains Basara; **Basara Gauge frozen during Battle Drive** | **You can die during Battle Drive** & take full Boss-NPC damage *(no 0-HP survival or 0.25x Drive armor)*; auto-refill starts at `<= 50%` HP and speeds up at Red HP |
 
 ### Key Boss Mode Highlights
 
 - **Authentic Boss Charge-Up Pose, Aura & Voice (Every Stage):** Every playable fighter performs their real enemy-boss charge pose, glowing aura, sound effects, authentic boss battle cry (all 30 speaking fighters, even on stages where they are not an enemy boss), and hyper-armor before Unique Skills (Triangle) and full-gauge Basara Arts (Circle). Guarding (`R1`) stays instant, and pressing Triangle mid-charge never restarts or extends the charge.
-- **Authentic Defeat Voice on Player Death:** Falling in battle plays your fighter's genuine boss defeat voice line.
-- **Full Basara Gauge -> +1 Battle Drive:** Filling your Basara Gauge to 100% automatically awards `+1` Battle Drive stock (up to your active difficulty's cap) while keeping your Basara Gauge full, with per-frame reconciliation to prevent missed Drive stocks or Extreme softlocks.
+- **Boss NPC Form-Change Parity:** Form-change and timed self-buff skills — including Date Masamune's **War Dance (Six Claws)**, Oda Nobunaga's **Chaos Form**, and hit-canceled buffs for Akechi Mitsuhide, Mori Ranmaru, and Mori Motonari — stay active through hits and knockbacks until their full duration ends, just like Boss NPCs (while leaving Sasuke and Kasuga's Utsusemi counters intact). Date Masamune can also **guard during Six Claws**, matching Boss NPC Masamune.
+- **Kingdom Hearts-Style `R2` Lock-On Mode:** Press **`R2`** in battle to toggle camera lock-on with a classic blue **`LOCK ON!`** badge and 3D-tracked target reticle. Automatically prioritizes **Enemy Bosses first**, then **Officers**, then **Normal Soldiers**. While locked on, tap **D-Pad Left / Right** to cycle enemies on screen without jerking Left Stick movement, or **hold the Right Stick briefly** to break out of lock-on smoothly.
+- **Authentic Defeat Voice on Player Death:** Falling into your defeat animation plays your fighter's genuine boss defeat voice line (never misfiring on 0-HP survival safeguards).
+- **Full Basara Gauge -> +1 Battle Drive:** Filling your Basara Gauge to 100% automatically awards `+1` Battle Drive stock (up to your active difficulty's cap) while keeping your Basara Gauge full, with per-frame reconciliation to prevent missed Drive stocks or softlocks.
 - **Optional Instant Unlock Everything:** Toggle on in `F1 -> Boss Mode` to unlock all 30 fighters (Lv 100), skills, weapons, armors, costumes, items, Extreme difficulty, Grand Tournament, all stages, max money, and Gallery entries without overwriting what you currently have equipped.
 - **Refreshed Sengoku `F1` Menu & In-Game Credit:** Dark-gold-crimson menu theme with a player-friendly **Boss Mode** tab, a clear **About & Credits** tab, and an in-game `"Boss Mod by Schryzon"` credit displayed below krixsan's line whenever Boss Mode is active.
 - **Free Battle Prep Fix & Battle CPU Boost:** Fixes the black-screen freeze when opening Equipment Select in Free Battle, and replaces 9 hot per-frame engine routines with exact native C++ versions for smoother crowd-battle performance.
@@ -87,7 +90,7 @@ Play *Sengoku Basara 2: Heroes* as if your character were an enemy warlord boss 
    - Extract to a clean folder such as `C:\Games\Basara2PC\`.
    - Prepare your own legal extracted files of *Sengoku Basara 2: Heroes* (`SLPM-66848`) in a separate folder (e.g., `C:\Games\Basara2Game\`).
    - Double-click `Basara2_Launcher.exe`, choose your game folder (or extract ISO) and language (`English` / `Bahasa Indonesia` / `Original JP`), and click **PLAY**.
-   - Once in-game, press **`F1`** and open the **Boss Mode** tab to pick your difficulty (**Easy**, **Normal**, **Hard**, or **Extreme**).
+   - Once in-game, press **`F1`** and open the **Boss Mode** tab to pick your difficulty (**Easy**, **Normal**, **Hard**, **Extreme**, or **Maximum**) and customize Boss Form Parity or `R2` Lock-On.
 3. Follow the full instructions in [docs/INSTALL.md](docs/INSTALL.md).
 
 *(Siapkan salinan legal `SLPM-66848` milikmu di folder terpisah, jalankan `Basara2_Launcher.exe`, pilih folder game dan bahasa, lalu klik **PLAY**. Di dalam game, tekan **`F1`** dan buka tab **Boss Mode** untuk memilih tingkat kesulitan. Lihat panduan lengkap di [docs/INSTALL.md](docs/INSTALL.md).)*

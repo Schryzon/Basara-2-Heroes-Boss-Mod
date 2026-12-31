@@ -10,9 +10,12 @@ All port settings below can be changed through **`Basara2_Launcher.exe`**, **Rec
 
 | Setting / Nama | Values / Nilai | Description / Deskripsi | Default |
 |---|---|---|---|
-| **Boss Difficulty** | `Easy`, `Normal`, `Hard`, `Extreme (True Boss)` | Controls max Battle Drive stocks, kill vs. Basara Drive gain, shared gauge drain, low-HP Basara auto-refill, and Extreme Basara Art lock | `Normal` |
+| **Boss Difficulty** | `Easy`, `Normal`, `Hard`, `Extreme`, `Maximum` | Controls max Battle Drive stocks, kill vs. Basara Drive gain, shared gauge drain, low-HP Basara auto-refill, Extreme Basara Art lock, and Maximum's mortal/full-damage Battle Drive + Drive Basara freeze | `Normal` |
 | **Boss Charge-Up Before Skills** | `On` / `Off` | Plays each fighter's authentic enemy-boss charge pose, glowing aura, and battle cry before Unique Skills (Triangle) and full-gauge Basara Arts (Circle); Guard (`R1`) stays instant | `On` |
 | **Charge Hyper-Armor** | `On` / `Off` | Prevents enemy hits from staggering or knocking you out of your Boss Charge-Up | `On` |
+| **Keep Form-Change Skills on Hit** | `On` / `Off` | Prevents hits/knockbacks from canceling Date Masamune's War Dance (Six Claws), Oda Nobunaga's Chaos Form, and timed buffs for Mitsuhide, Ranmaru, and Motonari (Sasuke/Kasuga Utsusemi unaffected) | `On` |
+| **Allow Guard in Masamune Six Claws** | `On` / `Off` | Removes the player-only guard lock during War Dance so Masamune can guard in Six Claws like Boss NPC Masamune | `On` |
+| **Enable R2 Lock-On Mode** | `On` / `Off` | Toggles Kingdom Hearts-style `R2` Lock-On (Bosses -> Officers -> Soldiers priority), D-Pad Left/Right cycling while locked on, Right-Stick hold break-out, and classic blue HUD reticle | `On` |
 | **Charge Voice Style** | `Boss Battle Cry`, `Boss Cry + Action Shout`, `Action Shout Only` | Chooses between the character's authentic boss battle cry (all 30 speaking fighters), layered with an action shout, or action shouts only | `Boss Battle Cry` |
 | **Charge Duration** | `6` – `120` frames (`30` = ~0.5s) | Adjusts how long the Boss Charge-Up lasts before launching the skill | `30` |
 | **Full Basara -> +1 Battle Drive** | `On` / `Off` | Grants `+1` Battle Drive stock (up to the active difficulty's cap) whenever your Basara Gauge fills to 100%, while keeping the Basara Gauge full | `On` |

@@ -7,6 +7,29 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ---
 
+## [1.4.0-boss-mod.3] - 2026-12-31 (Boss Mode Fork by Schryzon)
+
+### Added & Improved
+
+- **5th Boss Mode Difficulty — `Maximum`:** Builds on **Extreme** (Basara Art locked, 1 Battle Drive stock from Basara Gauge only, Battle Drive drains Basara Gauge) with true Boss NPC mortality and resource pressure:
+  - **You can die during Battle Drive:** Removes Battle Drive's human-only 0-HP survival safeguard (while keeping equippable revive items functional).
+  - **Full Boss NPC incoming damage:** Removes the human-only `0.25x` incoming damage reduction during Battle Drive.
+  - **Basara Gauge frozen during Battle Drive:** Blocks attack hits, taking damage, and auto-fill from adding Basara Gauge while Battle Drive is active.
+  - **50% HP auto-fill threshold:** Low-HP Basara Gauge auto-recovery begins at `<= 50%` HP (instead of `45%`) when Battle Drive is inactive, and accelerates further at Red HP.
+- **Boss NPC Form-Change Parity Tweaks (`F1 -> Boss Mode`):**
+  - **Keep Form-Change Skills & Buffs Active on Hit:** Date Masamune's **War Dance (Six Claws)**, Oda Nobunaga's **Chaos Form**, and timed self-buffs for Akechi Mitsuhide, Mori Ranmaru, and Mori Motonari no longer cancel when hit or knocked back — staying active until their timer expires just like Boss NPCs (without interfering with Sasuke or Kasuga's Utsusemi counters).
+  - **Allow Guarding in Masamune's Six Claws:** Removes the player-only guard lock during War Dance so Date Masamune can guard while wielding six swords, matching Boss NPC Masamune.
+- **Kingdom Hearts-Style `R2` Lock-On Mode (`F1 -> Boss Mode`):**
+  - Press **`R2`** in battle to toggle Lock-On ON/OFF with smooth camera tracking, attack facing alignment, and a classic blue **`LOCK ON!`** badge plus 3D-tracked rotating blue target reticle (accurately scaled across 4:3, 16:9, and 21:9).
+  - **Strict 3-Tier Auto-Target Priority:** Automatically locks onto **Enemy Bosses first** (if any are in range), followed by **Officers/Captains**, and then **Normal Soldiers**.
+  - **D-Pad Left / Right Target Cycling & Right-Stick Break-Out:** Tap **D-Pad Left/Right** while locked on to switch enemies horizontally on screen without disrupting Left Stick movement (menus and unlocked play unaffected), or **hold the Right Stick briefly** to break out of Lock-On smoothly.
+
+### Fixed
+
+- **Player Defeat Voice Trigger:** Defeat voice lines now fire strictly when entering the character's death animation (`ACTION_DIE_PROC` / `ACTION_FLY_DIE_PROC`) instead of when HP merely touches `0`, preventing false triggers during survival or revival safeguards.
+
+---
+
 ## [1.4.0-boss-mod.2] - 2026-12-30 (Boss Mode Fork by Schryzon)
 
 ### Added & Improved

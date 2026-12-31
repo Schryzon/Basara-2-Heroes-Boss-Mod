@@ -1,5 +1,5 @@
-// Modified 2026-12-29..2026-12-30 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
-// Added Sengoku Obsidian/Gold/Crimson F1 theme, 4-difficulty Boss Mode tab, gamer-friendly UI copy, and GPL-3.0 credits.
+// Modified 2026-12-29..2026-12-31 by Schryzon (Boss Mode Fork of krixsan/Sengoku-Basara-2-Heroes-Port-PC, GPL-3.0):
+// Added Sengoku Obsidian/Gold/Crimson F1 theme, 5-difficulty Boss Mode tab (with Maximum), Boss form parity, R2 Lock-On settings, and GPL-3.0 credits.
 #include "ps2_debug_panel.h"
 #include "ps2_runtime.h"
 #include "ps2_runtime_macros.h"
@@ -4297,7 +4297,7 @@ namespace
             if (devMode)
             {
                 ImGui::TextColored(ui_theme::MUTED,
-                                   "Hooks: %u/13   |   Boss Voices: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
+                                   "Hooks: %u/20   |   Boss Voices: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
                                    tel.hooked_count,
                                    tel.boss_voices_loaded_count,
                                    tel.boss_mot_loaded_count,
@@ -4326,15 +4326,16 @@ namespace
                 const char *label_en;
                 const char *label_id;
             };
-            const Diff_Option diffs[4] = {
+            const Diff_Option diffs[5] = {
                 {basara::boss_mod::DIFF_EASY, "Easy###bm_d0", "Easy###bm_d0"},
                 {basara::boss_mod::DIFF_NORMAL, "Normal###bm_d1", "Normal###bm_d1"},
                 {basara::boss_mod::DIFF_HARD, "Hard###bm_d2", "Hard###bm_d2"},
-                {basara::boss_mod::DIFF_EXTREME, "Extreme (True Boss)###bm_d3", "Extreme (Boss Asli)###bm_d3"},
+                {basara::boss_mod::DIFF_EXTREME, "Extreme###bm_d3", "Extreme###bm_d3"},
+                {basara::boss_mod::DIFF_MAXIMUM, "Maximum###bm_d4", "Maximum###bm_d4"},
             };
 
             const float btnH = 30.0f;
-            for (int i = 0; i < 4; ++i)
+            for (int i = 0; i < 5; ++i)
             {
                 if (i > 0)
                 {
@@ -4347,7 +4348,7 @@ namespace
                     ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ui_theme::CRIMSON_HOVER);
                     ImGui::PushStyleColor(ImGuiCol_ButtonActive, ui_theme::CRIMSON_DOWN);
                 }
-                const float btnW = (i == 3) ? 175.0f : 112.0f;
+                const float btnW = (i >= 3) ? 116.0f : 98.0f;
                 if (ImGui::Button(uiT(diffs[i].label_id, diffs[i].label_en), ImVec2(btnW, btnH)))
                 {
                     if (cfg.boss_difficulty != diffs[i].value)
@@ -4378,6 +4379,10 @@ namespace
                 case basara::boss_mod::DIFF_EXTREME:
                     desc_en = "Extreme (True Boss): Max 1 Battle Drive stock (full Basara Gauge only). Basara Art is locked — pressing Circle performs your Boss Charge-Up battle cry without firing Basara Art. Using Battle Drive drains your Basara Gauge. Auto-refill starts at 45% HP and speeds up at Red HP.";
                     desc_id = "Extreme (Boss Asli): Maksimal 1 stok Battle Drive (hanya dari Gauge Basara penuh). Basara Art dikunci — menekan Lingkaran hanya melakukan charge-up & teriakan boss tanpa mengeluarkan Basara Art. Battle Drive menguras Gauge Basara. Isi otomatis mulai di HP <= 45% dan makin cepat saat HP merah.";
+                    break;
+                case basara::boss_mod::DIFF_MAXIMUM:
+                    desc_en = "Maximum (Ultimate Boss): Builds on Extreme (Basara Art locked, 1 Drive from Basara Gauge only, Drive drains Basara). You can die during Battle Drive and take full Boss-NPC damage (no 0-HP survival or Drive armor). Basara Gauge cannot fill during Battle Drive; auto-refill starts at 50% HP and speeds up at Red HP.";
+                    desc_id = "Maximum (Boss Maksimal): Melanjutkan Extreme (Basara Art dikunci, 1 Drive hanya dari Gauge Basara, Drive menguras Basara). Kamu bisa mati saat Battle Drive dan menerima damage penuh seperti Boss NPC. Gauge Basara tidak bisa terisi selama Battle Drive aktif; isi otomatis mulai di HP <= 50% dan makin cepat saat HP merah.";
                     break;
                 case basara::boss_mod::DIFF_NORMAL:
                 default:
@@ -4427,6 +4432,46 @@ namespace
             ImGui::Indent(24.0f);
             drawMutedNote(uiT("Memberikan +1 stok Battle Drive setiap kali Gauge Basara mencapai penuh (mengikuti batas tingkat kesulitan di atas).",
                               "Grants +1 Battle Drive stock whenever your Basara Gauge reaches 100% (subject to the active difficulty cap above)."));
+            ImGui::Unindent(24.0f);
+
+            ImGui::Spacing();
+            changed |= ImGui::Checkbox(
+                uiT("Mode Transformasi & Buff Tidak Batal Saat Terkena Hit###bm_frm",
+                    "Keep Form-Change Skills & Buffs Active on Hit###bm_frm"),
+                &cfg.form_change_no_hit_cancel);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("War Dance (Six Claws) Date Masamune, Demon Form Oda Nobunaga, dan buff berwaktu lain tetap aktif sampai durasinya habis — sama seperti Boss NPC (tidak mengganggu Utsusemi Sasuke/Kasuga).",
+                              "Date Masamune's War Dance (Six Claws), Oda Nobunaga's Chaos Form, and other timed self-buffs stay active through hits until their duration ends — just like Boss NPCs (Sasuke/Kasuga Utsusemi counters stay intact)."));
+            ImGui::Unindent(24.0f);
+
+            ImGui::Spacing();
+            changed |= ImGui::Checkbox(
+                uiT("Izinkan Masamune Bertahan (Guard) Saat Six Claws###bm_m6g",
+                    "Allow Guarding During Masamune's Six Claws###bm_m6g"),
+                &cfg.masamune_six_claws_guard);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Menghapus kunci blokir saat War Dance aktif agar Masamune bisa menangkis serangan seperti versi Boss NPC.",
+                              "Removes the player-only guard lock during War Dance so Masamune can guard in Six Claws just like the Boss NPC version."));
+            ImGui::Unindent(24.0f);
+        }
+        ImGui::EndChild();
+
+        ImGui::Spacing();
+
+        // Card 2B: R2 Lock-On Camera & Reticle.
+        if (ImGui::BeginChild("boss-lockon-card", ImVec2(0.0f, 0.0f), ImGuiChildFlags_Borders | ImGuiChildFlags_AutoResizeY))
+        {
+            drawCardTitle(uiT("MODE LOCK-ON KAMERA (R2)", "CAMERA LOCK-ON MODE (R2)"));
+
+            changed |= ImGui::Checkbox(
+                uiT("Aktifkan Lock-On Tombol R2 (Gaya Kingdom Hearts)###bm_lck",
+                    "Enable R2 Lock-On Mode (Kingdom Hearts Style)###bm_lck"),
+                &cfg.lock_on_enabled);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Prioritas kunci otomatis: Boss Musuh terlebih dahulu -> Perwira/Kapten -> Prajurit biasa.",
+                              "Auto-target priority: Enemy Bosses first -> Officers/Captains -> Normal Soldiers."));
+            drawMutedNote(uiT("Kontrol pertempuran: R2 = Kunci / Lepas  |  D-Pad Kiri/Kanan = Ganti target saat terkunci  |  Tahan Analog Kanan = Lepas kunci.",
+                              "Battle controls: R2 = Toggle Lock-On  |  D-Pad Left/Right = Cycle enemies while locked on  |  Hold Right Stick = Break lock."));
             ImGui::Unindent(24.0f);
         }
         ImGui::EndChild();
@@ -4563,8 +4608,8 @@ namespace
                                uiT("Pembuat Boss Mode Fork & Tampilan Menu:", "Boss Mode Fork Creator & Menu Redesign:"));
             ImGui::BulletText("Schryzon — https://github.com/Schryzon/Basara-2-Heroes-Boss-Mod");
             ImGui::Indent(16.0f);
-            drawMutedNote(uiT("Mod Boss Mode dengan 4 tingkat kesulitan (Easy, Normal, Hard, Extreme), pose & suara charge boss asli serta suara kekalahan, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, dan desain ulang menu F1.",
-                              "Boss Mode Mod with 4 difficulties (Easy, Normal, Hard, Extreme), authentic boss charge poses/voices and defeat voices, instant Unlock Everything, Free Battle prep fix, CPU performance boost, and redesigned F1 menu."));
+            drawMutedNote(uiT("Mod Boss Mode dengan 5 tingkat kesulitan (Easy, Normal, Hard, Extreme, Maximum), paritas form boss (War Dance & Six-Claws Guard), Lock-On kamera R2 gaya Kingdom Hearts, pose & suara charge boss asli serta suara kekalahan, Buka Semua instan, perbaikan layar hitam persiapan Free Battle, peningkatan performa CPU, dan desain ulang menu F1.",
+                              "Boss Mode Mod with 5 difficulties (Easy, Normal, Hard, Extreme, Maximum), Boss form-change parity (War Dance & Six-Claws Guard), Kingdom Hearts-style R2 Lock-On, authentic boss charge poses/voices and defeat voices, instant Unlock Everything, Free Battle prep fix, CPU performance boost, and redesigned F1 menu."));
             if (ImGui::SmallButton(uiT("GitHub Sponsors Schryzon###about_ghs_schryzon", "Sponsor Schryzon on GitHub###about_ghs_schryzon")))
                 OpenURL("https://github.com/sponsors/Schryzon");
             ImGui::SameLine();
