@@ -33,6 +33,7 @@ namespace basara::boss_mod
         // Verified SLPM_668.48 (PCSX2 CRC CA857E71) function and singleton addresses from SNR2 export table.
         enum Guest_Address : uint32_t
         {
+            ADDR_CAMERA_NORMAL_MOVE = 0x0010AC90u,
             ADDR_CAMERA_UPDATE = 0x0010BEF0u,
             ADDR_CAMERA_SET_VIEW_POS = 0x0010BFF8u,
             ADDR_GAME_R1_TITLE = 0x001AE290u,
@@ -69,6 +70,7 @@ namespace basara::boss_mod
             ADDR_GLOBAL_C_GAME = 0x004DEF80u,
             ADDR_GLOBAL_C_SND_SE = 0x0052E8E0u,
             ADDR_GLOBAL_C_VOICE = 0x0052FDA8u,
+            ADDR_RAW_PAD_P1 = 0x00543970u,
             ADDR_GLOBAL_C_MEMORY = 0x0055A7C0u,
             ADDR_GLOBAL_PAD_CHECK = 0x0055B480u,
             ADDR_GLOBAL_CSE_BANKS = 0x00562940u
@@ -154,12 +156,15 @@ namespace basara::boss_mod
         enum Camera_Offset : uint32_t
         {
             CAM_OFF_SCREEN_MAT = 0x630u,
+            CAM_OFF_RECENTER_REQ = 0x6ECu,
+            CAM_OFF_OWNER_PL = 0x94Cu,
             CAM_OFF_FOLLOW_OBJ = 0x950u,
             CAM_OFF_LOOK_AT = 0xAD0u,
             CAM_OFF_EYE_POS = 0xAF0u,
             CAM_OFF_ROT_X = 0xB10u,
             CAM_OFF_ROT_Y = 0xB14u,
-            CAM_OFF_MODE_C5C = 0xC5Cu
+            CAM_OFF_MODE_C5C = 0xC5Cu,
+            CAM_OFF_RECENTER_TWEEN = 0xC98u
         };
 
         constexpr uint32_t OFF_ROOM_BOSS_SE_BANK = 0xC4Cu;
@@ -185,7 +190,8 @@ namespace basara::boss_mod
         constexpr uint32_t FLAG_GUARD_LOCK_7B0 = 0x00000040u;
         constexpr uint32_t PAD_BUF_SKILL_BIT = 0x00000001u;
         constexpr uint32_t PAD_BUF_BASARA_BIT = 0x00000020u;
-        constexpr uint32_t PAD_MASK_R2 = 0x00000004u;
+        constexpr uint32_t RAW_PAD_R2_BIT = 0x00000002u;
+        constexpr uint32_t PAD_MASK_R2_CAM = 0x00000402u;
         constexpr uint32_t PAD_MASK_SKILL = 0x00000010u;
         constexpr uint32_t PAD_MASK_BASARA = 0x00000020u;
         constexpr uint32_t PAD_MASK_ATTACK_TRIG = 0x000000B0u;
@@ -193,6 +199,7 @@ namespace basara::boss_mod
         constexpr uint32_t PAD_MASK_DPAD_LEFT = 0x00008000u;
         constexpr uint32_t PAD_MEANING_LEFT = 2u;
         constexpr uint32_t PAD_MEANING_RIGHT = 3u;
+        constexpr uint32_t PAD_MEANING_R2_CAM = 13u;
         constexpr uint32_t RA_DM_CK_DRIVE_RESURRECT = 0x001F6B30u;
         constexpr uint32_t RA_DM_CK_ONESHOT_RESURRECT = 0x001F6B4Cu;
 
@@ -366,6 +373,7 @@ namespace basara::boss_mod
         std::atomic<uint32_t> g_active_host_voice_count{0u};
 
         // Hooked originals.
+        PS2Runtime::RecompiledFunction g_orig_camera_normal_move = nullptr;
         PS2Runtime::RecompiledFunction g_orig_camera_update = nullptr;
         PS2Runtime::RecompiledFunction g_orig_camera_set_view_pos = nullptr;
         PS2Runtime::RecompiledFunction g_orig_game_r1_title = nullptr;
@@ -2840,16 +2848,13 @@ namespace basara::boss_mod
 
             uint32_t pad_held = read_u32(rdram, pl_addr + OFF_PAD_HELD);
             uint32_t pad_trig = read_u32(rdram, pl_addr + OFF_PAD_TRIG);
-            const bool r2_pressed = (pad_trig & PAD_MASK_R2) != 0u;
 
-            // Suppress native R2 action in battle while Lock-On is enabled so toggling never triggers evade/taunt.
-            if ((pad_held & PAD_MASK_R2) != 0u || (pad_trig & PAD_MASK_R2) != 0u)
-            {
-                pad_held &= ~PAD_MASK_R2;
-                pad_trig &= ~PAD_MASK_R2;
-                write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
-                write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig);
-            }
+            // Detect physical R2 press via raw P1 pad trigger (0x00543970 + 0x04, bit 0x0002 = SCE_PADr2),
+            // never touching L1 (0x0004, Change Unique Skill).
+            const uint16_t raw_p1_trig = read_u16(rdram, ADDR_RAW_PAD_P1 + 4u);
+            const uint16_t raw_p1_held = read_u16(rdram, ADDR_RAW_PAD_P1 + 0u);
+            const bool r2_pressed = (raw_p1_trig & RAW_PAD_R2_BIT) != 0u;
+            const bool r2_held = (raw_p1_held & RAW_PAD_R2_BIT) != 0u;
 
             const uint32_t cam_addr = get_active_camera_addr(rdram);
 
@@ -2865,6 +2870,16 @@ namespace basara::boss_mod
                 if (was_active)
                 {
                     reset_lock_on_state();
+                    if (is_valid_guest_ptr(cam_addr, 0xD00u))
+                    {
+                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
+                    }
+                    if ((pad_held & PAD_MASK_R2_CAM) != 0u || (pad_trig & PAD_MASK_R2_CAM) != 0u)
+                    {
+                        write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held & ~PAD_MASK_R2_CAM);
+                        write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig & ~PAD_MASK_R2_CAM);
+                    }
                     return;
                 }
 
@@ -2873,6 +2888,17 @@ namespace basara::boss_mod
                 Lock_On_Candidate best{};
                 if (pick_priority_lock_target(cands, best))
                 {
+                    if (is_valid_guest_ptr(cam_addr, 0xD00u))
+                    {
+                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                        write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
+                    }
+                    if ((pad_held & PAD_MASK_R2_CAM) != 0u || (pad_trig & PAD_MASK_R2_CAM) != 0u)
+                    {
+                        write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held & ~PAD_MASK_R2_CAM);
+                        write_u32(rdram, pl_addr + OFF_PAD_TRIG, pad_trig & ~PAD_MASK_R2_CAM);
+                    }
+
                     std::lock_guard<std::mutex> lock(g_lock_on_mutex);
                     g_lock_on.active = true;
                     g_lock_on.owner_pl = pl_addr & PS2_RAM_MASK;
@@ -2882,6 +2908,20 @@ namespace basara::boss_mod
                     ++g_lock_on.switch_seq;
                 }
                 return;
+            }
+
+            if (r2_held)
+            {
+                bool locked_now = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    locked_now = g_lock_on.active;
+                }
+                if (locked_now && (pad_held & PAD_MASK_R2_CAM) != 0u)
+                {
+                    pad_held &= ~PAD_MASK_R2_CAM;
+                    write_u32(rdram, pl_addr + OFF_PAD_HELD, pad_held);
+                }
             }
 
             bool lock_active = false;
@@ -3031,7 +3071,50 @@ namespace basara::boss_mod
             }
         }
 
-        // Hook 19: cCamera::Set_ViewPosition() @ 0x0010BFF8
+        // Hook 19: cCamera normal move @ 0x0010AC90
+        // Prevents native R2 camera-recenter (cam + 0x6EC -> cam + 0xC98) from overriding Lock-On
+        // regardless of whether cCamera runs before or after cPl::setPlPadData on the R2 press frame.
+        void hook_camera_normal_move_0x10ac90(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t cam_addr = GPR_U32(ctx, 4);
+            if (g_lock_on_enabled.load(std::memory_order_relaxed) &&
+                is_valid_guest_ptr(cam_addr, 0xD00u) &&
+                (cam_addr & PS2_RAM_MASK) == (get_active_camera_addr(rdram) & PS2_RAM_MASK))
+            {
+                bool locked = false;
+                {
+                    std::lock_guard<std::mutex> lock(g_lock_on_mutex);
+                    locked = g_lock_on.active;
+                }
+
+                bool cancel_recenter = locked;
+                if (!cancel_recenter &&
+                    read_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ) == 1u &&
+                    (read_u16(rdram, ADDR_RAW_PAD_P1 + 4u) & RAW_PAD_R2_BIT) != 0u)
+                {
+                    const uint32_t owner_pl = read_u32(rdram, cam_addr + CAM_OFF_OWNER_PL);
+                    if (is_human_player(rdram, owner_pl) && !is_player_dead(rdram, owner_pl))
+                    {
+                        std::vector<Lock_On_Candidate> cands;
+                        collect_lock_candidates(rdram, owner_pl, cam_addr, LOCK_ON_ACQUIRE_RANGE, cands);
+                        cancel_recenter = !cands.empty();
+                    }
+                }
+
+                if (cancel_recenter)
+                {
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_REQ, 0u);
+                    write_u32(rdram, cam_addr + CAM_OFF_RECENTER_TWEEN, 0u);
+                }
+            }
+
+            if (g_orig_camera_normal_move)
+                g_orig_camera_normal_move(rdram, ctx, runtime);
+            else
+                ctx->pc = GPR_U32(ctx, 31);
+        }
+
+        // Hook 20: cCamera::Set_ViewPosition() @ 0x0010BFF8
         // Smoothly steers camera yaw (cam + 0xB14) toward the locked-on enemy right before the engine
         // computes camera eye position at 0x0010CBAC (preserving native wall collision).
         void hook_camera_set_view_pos_0x10bff8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
@@ -3496,11 +3579,12 @@ namespace basara::boss_mod
         bind_hook(ADDR_DMG_CALC, g_orig_dmg_calc, &hook_dmg_calc_0x1f7650);
         bind_hook(ADDR_ADD_DMG_TO_GAUGE, g_orig_add_dmg_to_gauge, &hook_add_dmg_to_gauge_0x1f7b30);
         bind_hook(ADDR_SET_PL_PAD_DATA, g_orig_set_pl_pad_data, &hook_set_pl_pad_data_0x1ea9a0);
+        bind_hook(ADDR_CAMERA_NORMAL_MOVE, g_orig_camera_normal_move, &hook_camera_normal_move_0x10ac90);
         bind_hook(ADDR_CAMERA_SET_VIEW_POS, g_orig_camera_set_view_pos, &hook_camera_set_view_pos_0x10bff8);
         bind_hook(ADDR_CAMERA_UPDATE, g_orig_camera_update, &hook_camera_update_0x10bef0);
 
         g_hooked_count.store(static_cast<uint32_t>(hooked), std::memory_order_relaxed);
-        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/20 hooks"
+        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/21 hooks"
                   << " (diff=" << get_difficulty_name(active_difficulty())
                   << ", helpers: alloc=" << (g_fn_mem_alloc ? "ok" : "miss")
                   << ", mtnReloc=" << (g_fn_mtn_offset_to_phys ? "ok" : "miss")

@@ -4297,7 +4297,7 @@ namespace
             if (devMode)
             {
                 ImGui::TextColored(ui_theme::MUTED,
-                                   "Hooks: %u/20   |   Boss Voices: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
+                                   "Hooks: %u/21   |   Boss Voices: %u   |   Boss Anims: %u   |   Charges: %u   |   Drive +1: %u   |   Unlocks: %u",
                                    tel.hooked_count,
                                    tel.boss_voices_loaded_count,
                                    tel.boss_mot_loaded_count,
