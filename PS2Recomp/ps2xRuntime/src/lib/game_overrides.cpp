@@ -13,6 +13,7 @@
 #include "runtime/subtitle_overlay.h"
 #include "runtime/basara_text_localizer.h"
 #include "runtime/basara_boss_mod.h"
+#include "runtime/ps2_mtvu.h"
 #include "ThreadNaming.h"
 #include <algorithm>
 #include <atomic>
@@ -2213,6 +2214,42 @@ namespace ps2_game_overrides
             ctx->pc = GPR_U32(ctx, 31);
         }
 
+        PS2Runtime::RecompiledFunction s_origSub23FFD8 = nullptr;
+
+        // 0x0023FFD8: Per-frame WaitDrawFinish sync.
+        // Under MTVU, frame-loop callers (0x2402B4 main loop, 0x240450 VBlank sub-handler) do not need
+        // to stall EE until VU1/GS drains completely because DMA payloads are deep-copied into MTVU's
+        // ring buffer, SwapDBuff display writes are FIFO-queued (CmdOp::GsPrivWrite), and VBlankEnd
+        // LatchPresent bounds frame-ahead latency. Non-frame callers (stage/menu transitions) keep the
+        // original full synchronous drain.
+        void basaraWaitDrawFinish_0x23FFD8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t ra = GPR_U32(ctx, 31);
+            const bool isFrameLoopCaller = (ra == 0x002402B4u || ra == 0x00240450u);
+            if (isFrameLoopCaller && runtime != nullptr && ps2x::mtvu::isActive(&runtime->memory()))
+            {
+                auto &mem = runtime->memory();
+                mem.processPendingTransfers();
+                // Exact 3-qword GIF Path3 packet emitted by 0x0023FE90: TEXFLUSH (0x3F) + FINISH (0x61).
+                alignas(16) static constexpr uint64_t kFinishPacket[6] = {
+                    0x1000000000008002ull, 0x000000000000000Eull,
+                    0x0000000000000000ull, 0x000000000000003Full,
+                    0x0000000000000000ull, 0x0000000000000061ull,
+                };
+                if (ps2x::mtvu::enqueueGifPath3(&mem, reinterpret_cast<const uint8_t *>(kFinishPacket), sizeof(kFinishPacket)))
+                {
+                    ps2x::mtvu::enqueueDrainAndKick(&mem);
+                    ctx->pc = ra;
+                    return;
+                }
+            }
+
+            if (s_origSub23FFD8)
+                s_origSub23FFD8(rdram, ctx, runtime);
+            else
+                ctx->pc = ra;
+        }
+
         // Sengoku Basara 2: Heroes (SLPM_668.48, NTSC-J) HLE bindings from SNR2 export symbol table.
         // Replaces libpad 3020 guest wrappers with host DualShock 2 stubs (ps2xIOP has no SIO2 hardware),
         // plus PS2-conformant & stack-bounds-safe grid raycast helpers (0x1007D8 / 0x100BC8),
@@ -2301,6 +2338,8 @@ namespace ps2_game_overrides
             s_origSub293808 = lookupOrigFn(0x00293808u);
             s_origSub293710 = lookupOrigFn(0x00293710u);
             s_origSub29A998 = lookupOrigFn(0x0029A998u);
+            s_origSub23FFD8 = lookupOrigFn(0x0023FFD8u);
+            const bool hooked23FFD8 = (s_origSub23FFD8 != nullptr) && runtime.replaceFunction(0x0023FFD8u, &basaraWaitDrawFinish_0x23FFD8);
             int hookedAdxfAsync = 0;
             if (runtime.registerFunction(0x00293438u, &basaraAdxfReadNw_0x293438)) ++hookedAdxfAsync;
             if (runtime.registerFunction(0x00293AF0u, &basaraAdxfGetStat_0x293AF0)) ++hookedAdxfAsync;
@@ -2350,13 +2389,14 @@ namespace ps2_game_overrides
 
             const int hookedBossMod = basara::boss_mod::apply_overrides(runtime);
 
-            std::cerr << "[game_overrides] SLPM_668.48: bound " << (14 + (hooked109DD0 ? 1 : 0) + (hooked10D570 ? 1 : 0) + hookedRandCount + hookedAotMissing + hookedAdxfAsync + hookedVisual + hookedText + hookedMovie + hookedBossMod)
+            std::cerr << "[game_overrides] SLPM_668.48: bound " << (14 + (hooked109DD0 ? 1 : 0) + (hooked10D570 ? 1 : 0) + hookedRandCount + hookedAotMissing + hookedAdxfAsync + (hooked23FFD8 ? 1 : 0) + hookedVisual + hookedText + hookedMovie + hookedBossMod)
                       << " HLE overrides (11 scePad* + sceCdLayerSearchFile + 2 stage raycast guards"
                       << (hooked109DD0 ? " + 0x109DD0 cam occ guard" : "")
                       << (hooked10D570 ? " + 0x10D570 widescreen render fix" : "")
                       << (hookedRandCount == 3 ? " + 0x105050/70/A8 VU0 VRNEXT RNG fix" : "")
                       << " + " << hookedAotMissing << "/9 hot AOT sub-entries"
                       << " + " << hookedAdxfAsync << "/5 async CRI ADXF/ADXT prefetch hooks"
+                      << (hooked23FFD8 ? " + 0x23FFD8 async MTVU frame sync" : "")
                       << " + " << hookedVisual << "/7 draw distance & cFILTER visual hooks"
                       << " + " << hookedText << "/4 text localizer hooks"
                       << " + " << hookedMovie << "/4 SFD movie subtitle hooks)"

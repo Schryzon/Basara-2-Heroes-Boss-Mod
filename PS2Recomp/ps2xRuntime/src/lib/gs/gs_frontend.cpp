@@ -831,7 +831,7 @@ private:
 
 struct GsRunStaging
 {
-    static constexpr uint32_t kMaxPrims = 128u;
+    static constexpr uint32_t kMaxPrims = 256u;
     const GS *owner = nullptr;
     ThreadedGsBackend *backend = nullptr;
     bool stateBuilt = false;
@@ -3040,7 +3040,11 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
     GifRecordDepthGuard gifRecordGuard;
     recordTransferToActiveDestinations(ps2x::gs_dump::TransferPath::Path3, data, sizeBytes);
 
-    if (tryProcessNativeImageUploadPacket(data, sizeBytes))
+    // Quick header guard: image-upload setup tags are always PACKED, NREG=1 (0xE A+D), NLOOP=4.
+    if (sizeBytes >= 96u &&
+        (loadLE64(data) & 0xFC00000000007FFFull) == 0x1000000000000004ull &&
+        (loadLE64(data + 8u) & 0xFull) == 0xEull &&
+        tryProcessNativeImageUploadPacket(data, sizeBytes))
     {
         return;
     }
@@ -3099,6 +3103,154 @@ void GS::processGIFPacket(const uint8_t *data, uint32_t sizeBytes)
             if (packBytes <= static_cast<uint64_t>(sizeBytes - offset))
             {
                 const uint8_t *packPtr = data + offset;
+                const bool fastStrip =
+                    nloop > 0u &&
+                    m_vtxCount < 3 &&
+                    m_debugHistoryPaused &&
+                    (m_prim.type == GS_PRIM_TRISTRIP || m_prim.type == GS_PRIM_TRIANGLE) &&
+                    !ps2x::gs_dump::g_replayActive.load(std::memory_order_relaxed) &&
+                    ((nreg == 3u && regs[0] == 0x02u && regs[1] == 0x01u && (regs[2] == 0x04u || regs[2] == 0x05u)) ||
+                     (nreg == 2u && regs[0] == 0x01u && (regs[1] == 0x04u || regs[1] == 0x05u)));
+                if (fastStrip)
+                {
+                    if (t_gsRun.owner != this)
+                    {
+                        flushGsRun(t_gsRun.owner);
+                        t_gsRun.owner = this;
+                        t_gsRun.backend = dynamic_cast<ThreadedGsBackend *>(m_backend.get());
+                        t_gsRun.stateBuilt = false;
+                        t_gsRun.primCount = 0u;
+                        t_gsRun.vertCount = 0u;
+                    }
+                    if (t_gsRun.backend)
+                    {
+                        if (!t_gsRun.stateBuilt)
+                        {
+                            t_gsRun.state.context = m_ctx[m_prim.ctxt ? 1 : 0];
+                            t_gsRun.state.prim = m_prim;
+                            t_gsRun.state.texa = m_texa;
+                            t_gsRun.state.texclut = m_texclut;
+                            t_gsRun.state.pabe = m_pabe;
+                            t_gsRun.state.scanmsk = m_scanmsk;
+                            t_gsRun.state.dimx = m_dimx;
+                            t_gsRun.state.dthe = m_dthe;
+                            t_gsRun.state.colclamp = m_colclamp;
+                            t_gsRun.state.fogR = m_fogR;
+                            t_gsRun.state.fogG = m_fogG;
+                            t_gsRun.state.fogB = m_fogB;
+                            t_gsRun.state.textureWidth = static_cast<uint16_t>(1u << std::min<uint32_t>(t_gsRun.state.context.tex0.tw, 10u));
+                            t_gsRun.state.textureHeight = static_cast<uint16_t>(1u << std::min<uint32_t>(t_gsRun.state.context.tex0.th, 10u));
+                            const uint64_t tex1 = t_gsRun.state.context.tex1;
+                            const uint8_t mmag = static_cast<uint8_t>((tex1 >> 5u) & 0x1u);
+                            const uint8_t mmin = static_cast<uint8_t>((tex1 >> 6u) & 0x7u);
+                            t_gsRun.state.linearFilter = mmag != 0u || mmin == 1u || (mmin & 0x4u) != 0u;
+                            t_gsRun.stateBuilt = true;
+                        }
+                        if (m_hasPreferredDisplaySource && t_gsRun.state.context.frame.fbp == m_preferredDisplayDestFbp)
+                            m_hasPreferredDisplaySource = false;
+
+                        const bool hasSt = (nreg == 3u);
+                        const bool isXyzf = (regs[nreg - 1u] == 0x04u);
+                        const bool isStrip = (m_prim.type == GS_PRIM_TRISTRIP);
+                        const uint16_t curU = m_curU;
+                        const uint16_t curV = m_curV;
+                        const uint8_t curFog = m_curFog;
+                        float curS = m_curS;
+                        float curT = m_curT;
+                        float curQ = m_curQ;
+                        uint8_t curR = m_curR;
+                        uint8_t curG = m_curG;
+                        uint8_t curB = m_curB;
+                        uint8_t curA = m_curA;
+                        int vtxCount = m_vtxCount;
+
+                        for (uint32_t loop = 0u; loop < nloop; ++loop)
+                        {
+                            if (hasSt)
+                            {
+                                const uint64_t stLo = loadLE64(packPtr);
+                                const uint64_t stHi = loadLE64(packPtr + 8u);
+                                packPtr += 16u;
+                                const uint32_t sBits = static_cast<uint32_t>(stLo);
+                                const uint32_t tBits = static_cast<uint32_t>(stLo >> 32u);
+                                const uint32_t qBits = static_cast<uint32_t>(stHi);
+                                std::memcpy(&curS, &sBits, 4u);
+                                std::memcpy(&curT, &tBits, 4u);
+                                std::memcpy(&curQ, &qBits, 4u);
+                                if (curQ == 0.0f)
+                                    curQ = 1.0f;
+                            }
+
+                            const uint64_t colLo = loadLE64(packPtr);
+                            const uint64_t colHi = loadLE64(packPtr + 8u);
+                            packPtr += 16u;
+                            curR = static_cast<uint8_t>(colLo & 0xFFu);
+                            curG = static_cast<uint8_t>((colLo >> 32u) & 0xFFu);
+                            curB = static_cast<uint8_t>(colHi & 0xFFu);
+                            curA = static_cast<uint8_t>((colHi >> 32u) & 0xFFu);
+
+                            const uint64_t xyzLo = loadLE64(packPtr);
+                            const uint64_t xyzHi = loadLE64(packPtr + 8u);
+                            packPtr += 16u;
+                            const bool adk = ((xyzHi >> 47u) & 1u) != 0u;
+
+                            GSVertex &vtx = m_vtxQueue[vtxCount & 3];
+                            vtx.x = static_cast<float>(static_cast<uint16_t>(xyzLo & 0xFFFFu)) * 0.0625f;
+                            vtx.y = static_cast<float>(static_cast<uint16_t>((xyzLo >> 32u) & 0xFFFFu)) * 0.0625f;
+                            vtx.z = isXyzf
+                                        ? static_cast<float>(static_cast<uint32_t>((xyzHi >> 4u) & 0xFFFFFFu))
+                                        : static_cast<float>(static_cast<uint32_t>(xyzHi));
+                            vtx.r = curR;
+                            vtx.g = curG;
+                            vtx.b = curB;
+                            vtx.a = curA;
+                            vtx.q = curQ;
+                            vtx.s = curS;
+                            vtx.t = curT;
+                            vtx.u = curU;
+                            vtx.v = curV;
+                            vtx.fog = isXyzf ? static_cast<uint8_t>((xyzHi >> 36u) & 0xFFu) : curFog;
+
+                            ++vtxCount;
+                            ++m_vtxIndex;
+                            if (vtxCount >= 3)
+                            {
+                                if (!adk)
+                                {
+                                    GSVertex *dstV = t_gsRun.verts + t_gsRun.vertCount;
+                                    dstV[0] = m_vtxQueue[0];
+                                    dstV[1] = m_vtxQueue[1];
+                                    dstV[2] = m_vtxQueue[2];
+                                    t_gsRun.vertCount += 3u;
+                                    t_gsRun.counts[t_gsRun.primCount++] = 3u;
+                                    if (t_gsRun.primCount == GsRunStaging::kMaxPrims)
+                                        flushGsRun(this);
+                                }
+                                if (isStrip)
+                                {
+                                    m_vtxQueue[0] = m_vtxQueue[1];
+                                    m_vtxQueue[1] = m_vtxQueue[2];
+                                    vtxCount = 2;
+                                }
+                                else
+                                {
+                                    vtxCount = 0;
+                                }
+                            }
+                        }
+
+                        m_curS = curS;
+                        m_curT = curT;
+                        m_curQ = curQ;
+                        m_curR = curR;
+                        m_curG = curG;
+                        m_curB = curB;
+                        m_curA = curA;
+                        m_vtxCount = vtxCount;
+                        offset += static_cast<uint32_t>(packBytes);
+                        continue;
+                    }
+                }
                 for (uint32_t loop = 0; loop < nloop; ++loop)
                 {
                     for (uint32_t r = 0; r < nreg; ++r)

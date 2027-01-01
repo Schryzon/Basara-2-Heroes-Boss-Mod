@@ -2457,8 +2457,14 @@ namespace vu1x
     // Left to chainFn: entry-flag readers (they need prepareBlockTiming), blocks that start an FDIV/EFU operation
     // (scalarStart), self loops (chain()'s own fastSelf path), non-JIT successors (they need a normal call) and the
     // diagnostic modes (per-op statistics).
-    size_t emitBlockCodeEdge(Ctx &cx, uint64_t arenaLo, uint32_t arenaSpan)
+    size_t emitBlockCodeEdge(Ctx &cx, uint64_t arenaLo, uint32_t arenaSpan, size_t bodyStart, bool allowFastSelf)
     {
+        static const bool s_exactEnv = []()
+        {
+            const char *v = std::getenv("BASARA_VU1_EXACT");
+            return v && v[0] == '1';
+        }();
+        const bool fastEdge = fastMode() && !s_exactEnv;
         const VU1NativeEdgeOffsets &o = VU1NativeAccess::edgeOffsets();
         Asm &a = cx.a;
         E &e = cx.e;
@@ -2478,7 +2484,30 @@ namespace vu1x
         bail(0x3);
         e.movzx8(RAX, m(R10, o.vuStop)); a.testEaxEax(); bail(CC_NE);          // stop requested
         a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);                                        // pc = next & pcMask
-        e.alu32M(0x3B, R8, m(RBX, o.ctxPc)); bail(CC_E);                       // same pc: fastSelf
+        e.alu32M(0x3B, R8, m(RBX, o.ctxPc));
+        if (allowFastSelf && fastEdge)
+        {
+            const size_t notSelf = a.jcc(CC_NE);
+            e.ld64(RAX, m(RBX, o.ctxSlot));
+            e.ld64(RDX, m(RBX, o.ctxStart));
+            e.movzx16(RCX, m(RAX, o.slIdleEnd));
+            e.alu64(0x01, RDX, RCX);                                                           // end = start + idleEnd
+            e.ld64(RCX, m(RBX, o.ctxContext));
+            e.alu64M(0x3B, RDX, m(RCX, o.scBudgetEnd)); bail(0x3);                             // end >= budgetEnd
+            e.st64(m(R10, o.vuCycle), RDX);
+            e.st64(m(RBX, o.ctxStart), RDX);
+            e.movzx16(R8, m(RAX, o.slPairs));
+            e.ld64(RCX, m(RBX, o.ctxPairs)); e.alu64(0x01, RCX, R8); e.st64(m(RBX, o.ctxPairs), RCX);
+            e.inc64(m(RBX, o.ctxBlocks));
+            e.inc32(m(RBX, o.ctxDepth));
+            a.movRR32(RAX, R13); e.alu32i(4, RAX, codeMaskImm); e.st32(m(R14, o.statePc), RAX);
+            a.patch(a.jmp(), bodyStart);
+            a.patch(notSelf, a.c.size());
+        }
+        else
+        {
+            bail(CC_E);                                                                        // same pc: fastSelf
+        }
         e.ld64(RAX, m(RBX, o.ctxContext));
         a.movRR32(RDX, R8); e.alu32i(0, RDX, 8);                                               // pc + 8
         e.alu32M(0x3B, RDX, m(RAX, o.scCodeSize)); bail(0x7);                  // past the micro memory
@@ -2524,34 +2553,41 @@ namespace vu1x
         e.ld64(RAX, m(RBX, o.ctxContext));
         e.alu64M(0x3B, RDX, m(RAX, o.scBudgetEnd)); bail(0x3);                 // end >= budgetEnd
         // ---- the history entry finishBlockTiming writes, then m_cycle --------------------------------------------
-        e.ld32(RAX, m(R11, o.nsHistNext));
-        e.imul64i(RAX, RAX, static_cast<int32_t>(o.histSize));
-        a.lea(RCX, R11, static_cast<int32_t>(o.nsHist));
-        e.alu64(0x01, RAX, RCX);                                                               // &hist[histNext]
-        e.ld64(RCX, m(RBX, o.ctxSlot));
-        e.ld64(R8, m(RCX, o.slBt)); e.st64(m(RAX, o.hBt), R8);
-        e.ld64(R8, m(RBX, o.ctxCyc)); e.st64(m(RAX, o.hCyc), R8);
-        e.ld32(R8, m(RBX, o.ctxCycId)); e.st32(m(RAX, o.hCycId), R8);
-        e.ld64(R8, m(RBX, o.ctxStart)); e.st64(m(RAX, o.hStart), R8);
-        e.st64(m(RAX, o.hEnd), RDX);
-        e.ld32(RAX, m(R11, o.nsHistNext)); e.alu32i(0, RAX, 1); e.alu32i(4, RAX, static_cast<int32_t>(o.histMask));
-        e.st32(m(R11, o.nsHistNext), RAX);
-        e.ld32(RAX, m(R11, o.nsHistCount)); e.alu32i(0, RAX, 1); e.st32(m(R11, o.nsHistCount), RAX);
-        e.st64(m(R10, o.vuCycle), RDX);
-        e.ld64(RAX, m(R11, o.vuNextCommit));
-        e.alu64(0x39, RDX, RAX);
-        const size_t noCommit = a.jcc(0x2);                                                    // jb: end < nextCommit
-        a.movRR(kArg0, R10);                                                                   // commitDue(VU1Interpreter &)
-        a.call(reinterpret_cast<const void *>(&VU1NativeAccess::commitDue));
-        e.ld64(R10, m(RBX, o.ctxVu));
-        e.ld64(R11, m(R10, o.vuNative));
-        a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);
-        a.lea(R9, R11, static_cast<int32_t>(o.nsSlots));
-        a.movRR32(RCX, R8); e.shl32(RCX, 4); e.alu32i(4, RCX, slotMaskImm);
-        e.alu64(0x01, R9, RCX);
-        e.ld64(RCX, m(RBX, o.ctxSlot));
-        e.ld64(RDX, m(RBX, o.ctxStart)); e.movzx16(R8, m(RCX, o.slIdleEnd)); e.alu64(0x01, RDX, R8);
-        a.patch(noCommit, a.c.size());
+        if (fastEdge)
+        {
+            e.st64(m(R10, o.vuCycle), RDX);
+        }
+        else
+        {
+            e.ld32(RAX, m(R11, o.nsHistNext));
+            e.imul64i(RAX, RAX, static_cast<int32_t>(o.histSize));
+            a.lea(RCX, R11, static_cast<int32_t>(o.nsHist));
+            e.alu64(0x01, RAX, RCX);                                                               // &hist[histNext]
+            e.ld64(RCX, m(RBX, o.ctxSlot));
+            e.ld64(R8, m(RCX, o.slBt)); e.st64(m(RAX, o.hBt), R8);
+            e.ld64(R8, m(RBX, o.ctxCyc)); e.st64(m(RAX, o.hCyc), R8);
+            e.ld32(R8, m(RBX, o.ctxCycId)); e.st32(m(RAX, o.hCycId), R8);
+            e.ld64(R8, m(RBX, o.ctxStart)); e.st64(m(RAX, o.hStart), R8);
+            e.st64(m(RAX, o.hEnd), RDX);
+            e.ld32(RAX, m(R11, o.nsHistNext)); e.alu32i(0, RAX, 1); e.alu32i(4, RAX, static_cast<int32_t>(o.histMask));
+            e.st32(m(R11, o.nsHistNext), RAX);
+            e.ld32(RAX, m(R11, o.nsHistCount)); e.alu32i(0, RAX, 1); e.st32(m(R11, o.nsHistCount), RAX);
+            e.st64(m(R10, o.vuCycle), RDX);
+            e.ld64(RAX, m(R11, o.vuNextCommit));
+            e.alu64(0x39, RDX, RAX);
+            const size_t noCommit = a.jcc(0x2);                                                    // jb: end < nextCommit
+            a.movRR(kArg0, R10);                                                                   // commitDue(VU1Interpreter &)
+            a.call(reinterpret_cast<const void *>(&VU1NativeAccess::commitDue));
+            e.ld64(R10, m(RBX, o.ctxVu));
+            e.ld64(R11, m(R10, o.vuNative));
+            a.movRR32(R8, R13); e.alu32i(4, R8, pcMaskImm);
+            a.lea(R9, R11, static_cast<int32_t>(o.nsSlots));
+            a.movRR32(RCX, R8); e.shl32(RCX, 4); e.alu32i(4, RCX, slotMaskImm);
+            e.alu64(0x01, R9, RCX);
+            e.ld64(RCX, m(RBX, o.ctxSlot));
+            e.ld64(RDX, m(RBX, o.ctxStart)); e.movzx16(R8, m(RCX, o.slIdleEnd)); e.alu64(0x01, RDX, R8);
+            a.patch(noCommit, a.c.size());
+        }
         // ---- counters and the successor's ctx, in chain()'s order -------------------------------------------------
         e.ld64(RCX, m(RBX, o.ctxSlot));
         e.movzx16(R8, m(RCX, o.slPairs));
@@ -2577,7 +2613,13 @@ namespace vu1x
         e.ld64(RAX, m(R9, o.slTail));
         a.testRaxRax();
         const size_t noTail = a.jcc(CC_E);
-        e.ld32(RCX, m(R11, o.nsHistNext)); e.imul64i(RCX, RCX, static_cast<int32_t>(o.histSize));
+        e.ld32(RCX, m(R11, o.nsHistNext));
+        if (fastEdge)
+        {
+            a.movRR32(R8, RCX); e.alu32i(0, R8, 1); e.alu32i(4, R8, static_cast<int32_t>(o.histMask));
+            e.st32(m(R11, o.nsHistNext), R8);
+        }
+        e.imul64i(RCX, RCX, static_cast<int32_t>(o.histSize));
         a.lea(R8, R11, static_cast<int32_t>(o.nsHist)); e.alu64(0x01, RCX, R8);
         a.lea(RCX, RCX, static_cast<int32_t>(o.hTail));
         e.st64(m(RCX, o.tDesc), RAX);
@@ -2703,7 +2745,7 @@ namespace vu1x
             // gow-native-pc (patch 88): with GOW_VU1_BLOCKCODE=1 the common transition is emitted here; its failed checks
             // fall through to the chainFn sequence right below, which is the unmodified path.
             if (blockCode() && arenaSpan != 0u && !vu1op::enabled())
-                emitBlockCodeEdge(cx, arenaLo, arenaSpan);
+                emitBlockCodeEdge(cx, arenaLo, arenaSpan, bodyStart, !blk.readsEntry && !blk.hasTail);
             a.movRR(kArg0, RBX);
             a.movRR32(kArg1, R13);
             a.call(reinterpret_cast<const void *>(&VU1NativeAccess::chainFn));
