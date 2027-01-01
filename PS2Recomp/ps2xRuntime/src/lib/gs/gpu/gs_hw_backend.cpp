@@ -5175,6 +5175,119 @@ struct GSHwBackend::Impl
         ++stats.draws;
     }
 
+    void submitRun(const GSDrawState &s, const GSVertex *verts, const uint8_t *counts, uint32_t primCount)
+    {
+        const GSPrimType type = s.prim.type;
+        const bool tri = (type == GS_PRIM_TRIANGLE || type == GS_PRIM_TRISTRIP || type == GS_PRIM_TRIFAN);
+        const uint8_t fpsm = s.context.frame.psm;
+        const bool validFpsm = (fpsm == GS_PSM_CT32 || fpsm == GS_PSM_CT24 || fpsm == GS_PSM_CT16 || fpsm == GS_PSM_CT16S);
+        if (!tri || family16(fpsm) || !validFpsm)
+        {
+            GSPrimitiveBatch b{};
+            b.state = s;
+            uint32_t vIdx = 0u;
+            for (uint32_t i = 0u; i < primCount; ++i)
+            {
+                const uint32_t vc = counts[i];
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[vIdx + k];
+                vIdx += vc;
+                submit(b);
+            }
+            return;
+        }
+
+        flushShuffle();
+        for (const RenderTarget &t : targets)
+        {
+            if (t.fbp == s.context.frame.fbp && t.usedW != 0u && family16(t.psm) != family16(fpsm))
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                const uint32_t vc = std::min<uint32_t>(counts[0], 3u);
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[k];
+                submit(b);
+                stats.skippedPsm += (primCount > 1u) ? (primCount - 1u) : 0u;
+                return;
+            }
+        }
+
+        if (havePending && !sameState(pendingState, s))
+            flushPending();
+        if (!havePending)
+        {
+            pendingState = s;
+            havePending = true;
+        }
+
+        const float zmax = zMaxFor(s.context.zbuf.psm);
+        const float dstScale = targetScaleFor(s.context.frame.fbw);
+        const bool fst = s.prim.fst;
+        pending.reserve(pending.size() + static_cast<size_t>(primCount) * 3u);
+
+        uint32_t vIdx = 0u;
+        for (uint32_t i = 0u; i < primCount; ++i)
+        {
+            const uint32_t vc = counts[i];
+            if (vc != 3u)
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                b.vertexCount = static_cast<uint8_t>(vc);
+                for (uint32_t k = 0u; k < vc; ++k)
+                    b.vertices[k] = verts[vIdx + k];
+                vIdx += vc;
+                submit(b);
+                if (!havePending)
+                {
+                    pendingState = s;
+                    havePending = true;
+                }
+                continue;
+            }
+
+            const GSVertex &v0 = verts[vIdx];
+            const GSVertex &v1 = verts[vIdx + 1u];
+            const GSVertex &v2 = verts[vIdx + 2u];
+            if (std::fabs(v0.x - v1.x) < 0.05f && std::fabs(v0.y - v1.y) < 0.05f &&
+                std::fabs(v0.x - v2.x) < 0.05f && std::fabs(v0.y - v2.y) < 0.05f)
+            {
+                GSPrimitiveBatch b{};
+                b.state = s;
+                b.vertexCount = 3u;
+                b.vertices[0] = v0;
+                b.vertices[1] = v1;
+                b.vertices[2] = v2;
+                vIdx += 3u;
+                submit(b);
+                if (!havePending)
+                {
+                    pendingState = s;
+                    havePending = true;
+                }
+                continue;
+            }
+
+            if (fst)
+            {
+                addVertex(s, v0, static_cast<float>(v0.u) * (1.0f / 16.0f), static_cast<float>(v0.v) * (1.0f / 16.0f), zmax, dstScale);
+                addVertex(s, v1, static_cast<float>(v1.u) * (1.0f / 16.0f), static_cast<float>(v1.v) * (1.0f / 16.0f), zmax, dstScale);
+                addVertex(s, v2, static_cast<float>(v2.u) * (1.0f / 16.0f), static_cast<float>(v2.v) * (1.0f / 16.0f), zmax, dstScale);
+            }
+            else
+            {
+                addVertex(s, v0, 0.0f, 0.0f, zmax, dstScale);
+                addVertex(s, v1, 0.0f, 0.0f, zmax, dstScale);
+                addVertex(s, v2, 0.0f, 0.0f, zmax, dstScale);
+            }
+            vIdx += 3u;
+            ++stats.draws;
+        }
+    }
+
     void flushPending()
     {
         GsOpScope opScope("flushPending");
@@ -6489,6 +6602,16 @@ void GSHwBackend::Submit(const GSPrimitiveBatch &batch)
     if (!d.ensure())
         return;
     d.submit(batch);
+}
+
+void GSHwBackend::SubmitRun(const GSDrawState &state, const GSVertex *verts, const uint8_t *counts, uint32_t primCount)
+{
+    if (primCount == 0u || !verts || !counts)
+        return;
+    Impl &d = *m_impl;
+    if (!d.ensure())
+        return;
+    d.submitRun(state, verts, counts, primCount);
 }
 
 void GSHwBackend::LoadClut(const GSTex0Reg &tex0, const GSTexClutReg &texclut)

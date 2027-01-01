@@ -66,7 +66,7 @@ namespace ps2x::mtvu
                 {
                     return static_cast<uint32_t>(std::clamp(std::atoi(env), 1, 4));
                 }
-                return 2u;
+                return 4u;
             }();
             return s_max;
         }

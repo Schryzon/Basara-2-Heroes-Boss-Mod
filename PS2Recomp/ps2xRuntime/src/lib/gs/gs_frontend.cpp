@@ -32,8 +32,20 @@
 #include <x86intrin.h>
 #endif
 
+extern std::atomic<uint64_t> g_profGsRingWaitUs;
+
 namespace
 {
+    bool isGsRingPerfEnabled() noexcept
+    {
+        static const bool s_enabled = []()
+        {
+            if (const char *env = std::getenv("BASARA_PERF"); env && *env)
+                return env[0] != '0';
+            return false;
+        }();
+        return s_enabled;
+    }
     static constexpr uint32_t kHostFrameWidth = 640u;
 
     GSPrimReg decodePrimRegister(uint64_t value)
@@ -170,10 +182,10 @@ static bool sameDrawStateFast(const GSDrawState &a, const GSDrawState &b)
 class ThreadedGsBackend final : public GSRasterBackend
 {
 public:
-    static constexpr uint64_t kRingBytes = 16u << 20;
-    static constexpr uint64_t kMaxQueuedBytes = 12u << 20;
+    static constexpr uint64_t kRingBytes = 64u << 20;
+    static constexpr uint64_t kMaxQueuedBytes = 48u << 20;
     static constexpr uint32_t kInlineMax = 1u << 20;
-    static constexpr uint32_t kMaxInFlightPresents = 2u;
+    static constexpr uint32_t kMaxInFlightPresents = 4u;
 
     enum class RecOp : uint32_t
     {
@@ -202,7 +214,8 @@ public:
     static_assert(sizeof(RecHeader) == 16u);
 
     explicit ThreadedGsBackend(std::unique_ptr<GSRasterBackend> inner)
-        : m_inner(std::move(inner))
+        : m_inner(std::move(inner)),
+          m_hwInner(dynamic_cast<GSHwBackend *>(m_inner.get()))
     {
         m_ring = new uint8_t[kRingBytes];
         if (const char *s = std::getenv("GOW_GS_STAGE_SPIN_US"))
@@ -327,6 +340,8 @@ public:
                     }
                     break;
                 }
+                const bool perfOn = isGsRingPerfEnabled();
+                const auto waitT0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
                 std::unique_lock<std::mutex> wlock(m_waitMutex);
                 m_producerWaiting.store(true, std::memory_order_seq_cst);
                 m_spaceCv.wait(wlock, [this, recBytes]
@@ -338,6 +353,14 @@ public:
                                    return (h - t) + recBytes <= kMaxQueuedBytes;
                                });
                 m_producerWaiting.store(false, std::memory_order_relaxed);
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                        std::chrono::steady_clock::now() - waitT0)
+                                        .count();
+                    if (us > 0)
+                        g_profGsRingWaitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 if (m_stop.load(std::memory_order_relaxed))
                     return;
             }
@@ -425,10 +448,20 @@ public:
     {
         std::lock_guard<std::mutex> lock(m_producerMutex);
         {
+            const bool perfOn = isGsRingPerfEnabled();
+            const auto waitT0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             std::unique_lock<std::mutex> plock(m_presentMutex);
             m_presentCv.wait(plock, [this]
                              { return m_inFlightPresents.load(std::memory_order_acquire) < kMaxInFlightPresents ||
                                       m_stop.load(std::memory_order_acquire); });
+            if (perfOn)
+            {
+                const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now() - waitT0)
+                                    .count();
+                if (us > 0)
+                    g_profGsRingWaitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+            }
             if (m_stop.load(std::memory_order_acquire))
                 return;
             m_inFlightPresents.fetch_add(1u, std::memory_order_acq_rel);
@@ -531,6 +564,8 @@ private:
                 }
                 return;
             }
+            const bool perfOn = isGsRingPerfEnabled();
+            const auto waitT0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             std::unique_lock<std::mutex> wlock(m_waitMutex);
             m_producerWaiting.store(true, std::memory_order_seq_cst);
             m_spaceCv.wait(wlock, [this, recBytes]
@@ -542,6 +577,14 @@ private:
                                return (h - t) + recBytes <= kMaxQueuedBytes;
                            });
             m_producerWaiting.store(false, std::memory_order_relaxed);
+            if (perfOn)
+            {
+                const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now() - waitT0)
+                                    .count();
+                if (us > 0)
+                    g_profGsRingWaitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+            }
             if (m_stop.load(std::memory_order_relaxed))
                 return;
         }
@@ -614,15 +657,22 @@ private:
                 const uint32_t countsAligned = static_cast<uint32_t>(align16(primCount));
                 const uint8_t *counts = body;
                 const GSVertex *verts = reinterpret_cast<const GSVertex *>(body + countsAligned);
-                uint32_t vIdx = 0u;
-                for (uint32_t i = 0u; i < primCount; ++i)
+                if (m_hwInner)
                 {
-                    const uint32_t vc = counts[i];
-                    m_workerBatch.vertexCount = static_cast<uint8_t>(vc);
-                    for (uint32_t k = 0u; k < vc; ++k)
-                        m_workerBatch.vertices[k] = verts[vIdx + k];
-                    vIdx += vc;
-                    m_inner->Submit(m_workerBatch);
+                    m_hwInner->SubmitRun(m_workerBatch.state, verts, counts, primCount);
+                }
+                else
+                {
+                    uint32_t vIdx = 0u;
+                    for (uint32_t i = 0u; i < primCount; ++i)
+                    {
+                        const uint32_t vc = counts[i];
+                        m_workerBatch.vertexCount = static_cast<uint8_t>(vc);
+                        for (uint32_t k = 0u; k < vc; ++k)
+                            m_workerBatch.vertices[k] = verts[vIdx + k];
+                        vIdx += vc;
+                        m_inner->Submit(m_workerBatch);
+                    }
                 }
                 break;
             }
@@ -799,6 +849,7 @@ private:
     std::mutex m_initMutex;
     std::condition_variable m_initCv;
     bool m_initialized = false;
+    GSHwBackend *m_hwInner = nullptr;
 
     mutable std::mutex m_producerMutex;
     GSDrawState m_lastState{};
@@ -831,7 +882,7 @@ private:
 
 struct GsRunStaging
 {
-    static constexpr uint32_t kMaxPrims = 256u;
+    static constexpr uint32_t kMaxPrims = 512u;
     const GS *owner = nullptr;
     ThreadedGsBackend *backend = nullptr;
     bool stateBuilt = false;

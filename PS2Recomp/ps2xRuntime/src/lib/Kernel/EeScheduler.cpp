@@ -52,6 +52,7 @@ std::atomic<uint64_t> g_profVu0Us{0};
 std::atomic<uint64_t> g_profXgkickUs{0};
 std::atomic<uint64_t> g_profMtvuWaitUs{0};
 std::atomic<uint64_t> g_profMtvuWaitCalls{0};
+std::atomic<uint64_t> g_profGsRingWaitUs{0};
 
 namespace
 {
@@ -2752,6 +2753,7 @@ void EeScheduler::processEvent(const EeEvent &event)
             const uint64_t xgkickMs = g_profXgkickUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             const uint64_t mtvuWaitMs = g_profMtvuWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             const uint64_t mtvuWaitCalls = g_profMtvuWaitCalls.exchange(0u, std::memory_order_relaxed);
+            const uint64_t gsRingWaitMs = g_profGsRingWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             static uint64_t s_lastInterpInsns = 0u;
             const uint64_t totalInterpInsns = ps2_interpreter::interpretedInstructionCount();
             const uint64_t deltaInterpInsns = totalInterpInsns - s_lastInterpInsns;
@@ -2783,6 +2785,7 @@ void EeScheduler::processEvent(const EeEvent &event)
                << " vu0_cyc=" << vu0Cycles
                << " gif_drain=" << gifDrainMs << "ms"
                << " xgkick=" << xgkickMs << "ms"
+               << " gs_ring_w=" << gsRingWaitMs << "ms"
                << " mtvu_wait=" << mtvuWaitMs << "ms(" << mtvuWaitCalls << ")"
                << " interp_insns=" << deltaInterpInsns << '\n';
             if (g_worstVbStall.vbUs > 28000u)
