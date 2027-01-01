@@ -604,6 +604,13 @@ VU1N_INLINE void VU1NativeAccess::finishBlockTiming(VU1Interpreter &vu, const VU
     using NS = VU1Interpreter::NativeState;
     NS &ns = *vu.m_native;
     const uint64_t end = start + (cyc == sl.idle ? sl.idleEnd : cyc[sl.pairs - 1u] + 1u);
+    if (ns.fastMode)
+    {
+        if (sl.tail)
+            ns.histNext = (ns.histNext + 1u) & static_cast<uint32_t>(NS::kHist - 1u);
+        vu.m_cycle = end;
+        return;
+    }
     NS::Hist &h = ns.hist[ns.histNext];
     h.bt = sl.bt;
     h.cyc = cyc;
@@ -613,7 +620,7 @@ VU1N_INLINE void VU1NativeAccess::finishBlockTiming(VU1Interpreter &vu, const VU
     ns.histNext = (ns.histNext + 1u) & static_cast<uint32_t>(NS::kHist - 1u);
     ++ns.histCount;
     vu.m_cycle = end;
-    if (sl.scalarCount == 0u || ns.fastMode)
+    if (sl.scalarCount == 0u)
         return;
     if (sl.scalarCount != NS::kScalarMany)
     {
@@ -712,7 +719,7 @@ VU1Interpreter::NativeState::Slot &VU1NativeAccess::slotFor(VU1Interpreter &vu, 
                 sl.readsEntryFlags = bt.readsEntryFlags;
                 sl.memoable = bt.scalarRead == 0u;
                 sl.tail = it->second.tail;
-                sl.fastSelf = !sl.readsEntryFlags && !sl.tail && bt.scalarPairs.empty();
+                sl.fastSelf = !sl.readsEntryFlags && !sl.tail && (ns.fastMode || bt.scalarPairs.empty());
                 if (const VU1NativeLanes *lz = it->second.lanes)
                 {
                     for (uint32_t w = 0; w < 2u; ++w)
@@ -722,7 +729,11 @@ VU1Interpreter::NativeState::Slot &VU1NativeAccess::slotFor(VU1Interpreter &vu, 
                         sl.laneKeep[w] = lz->keep[w];
                     }
                 }
-                if (bt.scalarPairs.size() > std::size(sl.scalar))
+                if (ns.fastMode)
+                {
+                    sl.scalarCount = 0u;
+                }
+                else if (bt.scalarPairs.size() > std::size(sl.scalar))
                 {
                     sl.scalarCount = VU1Interpreter::NativeState::kScalarMany;
                 }
@@ -958,6 +969,30 @@ void VU1NativeAccess::callLower(VU1NativeCtx &n, uint32_t pc, uint32_t lower, ui
 
 void VU1NativeAccess::xgkick(VU1NativeCtx &n, uint32_t qwordAddress)
 {
+    extern std::atomic<uint64_t> g_profXgkickUs;
+    static const bool s_perf = []()
+    {
+        const char *env = std::getenv("BASARA_PERF");
+        return env != nullptr && env[0] != '\0' && env[0] != '0';
+    }();
+    const auto xgStart = s_perf ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
+    struct XgProfGuard
+    {
+        bool enabled;
+        std::chrono::steady_clock::time_point t0;
+        ~XgProfGuard()
+        {
+            if (enabled)
+            {
+                const auto us = std::chrono::duration_cast<std::chrono::microseconds>(
+                                    std::chrono::steady_clock::now() - t0)
+                                    .count();
+                if (us > 0)
+                    g_profXgkickUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+            }
+        }
+    } xgGuard{s_perf, xgStart};
+
     VU1Interpreter &vu = *n.vu;
     if (vu.m_xgkick.active)
         vu.finishXgkick();
