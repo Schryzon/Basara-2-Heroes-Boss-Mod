@@ -42,6 +42,7 @@ namespace basara::boss_mod
         bool form_change_no_hit_cancel = true;
         bool masamune_six_claws_guard = true;
         bool lock_on_enabled = true;
+        bool skip_vs_preview_enabled = true;
         bool unlock_all_enabled = true;
         int boss_difficulty = DIFF_NORMAL;
         int charge_duration_frames = 30;

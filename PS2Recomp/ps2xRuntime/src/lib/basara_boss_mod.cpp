@@ -60,6 +60,7 @@ namespace basara::boss_mod
             ADDR_PL_SE_REQ_3D = 0x001FAED8u,
             ADDR_PL_RESURRECT_SUB = 0x001FBD28u,
             ADDR_PL_SP_COMBO_START = 0x001FC408u,
+            ADDR_ROOM_VS_DEMO_MAIN = 0x002081F8u,
             ADDR_SND_SE_REQ_3D = 0x00218468u,
             ADDR_PLAY_VOICE = 0x00237608u,
             ADDR_CHECK_PAD = 0x00244698u,
@@ -71,6 +72,7 @@ namespace basara::boss_mod
             ADDR_GLOBAL_C_SND_SE = 0x0052E8E0u,
             ADDR_GLOBAL_C_VOICE = 0x0052FDA8u,
             ADDR_RAW_PAD_P1 = 0x00543970u,
+            ADDR_RAW_PAD_P2 = 0x005439C4u,
             ADDR_GLOBAL_C_MEMORY = 0x0055A7C0u,
             ADDR_GLOBAL_PAD_CHECK = 0x0055B480u,
             ADDR_GLOBAL_CSE_BANKS = 0x00562940u
@@ -239,8 +241,12 @@ namespace basara::boss_mod
         constexpr int LOCK_ON_RSTICK_THRESHOLD = 52;
         constexpr int LOCK_ON_RSTICK_BREAK_FRAMES = 14;
         constexpr uint32_t LOCK_ON_MAX_ENEMY_WALK = 256u;
+        constexpr uint16_t RAW_PAD_START = 0x0800u;
         constexpr uint16_t RAW_PAD_DPAD_LEFT = 0x8000u;
         constexpr uint16_t RAW_PAD_DPAD_RIGHT = 0x2000u;
+        constexpr uint32_t ROOM_OFF_INIT_STEP = 0xC04u;
+        constexpr uint32_t ROOM_OFF_INIT_SUB = 0xC08u;
+        constexpr uint32_t ROOM_OFF_VS_TIMER = 0x1494u;
 
         // Verified Capcom red-HP threshold (cPl::ck_Moribund @ 0x001FB9A8: HP <= 5000).
         constexpr int32_t RED_HP_THRESHOLD = 5000;
@@ -360,6 +366,7 @@ namespace basara::boss_mod
         std::atomic<bool> g_form_change_no_hit_cancel{true};
         std::atomic<bool> g_masamune_six_claws_guard{true};
         std::atomic<bool> g_lock_on_enabled{true};
+        std::atomic<bool> g_skip_vs_preview_enabled{true};
         std::atomic<bool> g_unlock_all_enabled{true};
         std::atomic<int> g_boss_difficulty{DIFF_NORMAL};
         std::atomic<int> g_charge_duration_frames{30};
@@ -384,6 +391,12 @@ namespace basara::boss_mod
         std::mutex g_lock_on_mutex;
         Lock_On_State g_lock_on{};
         Lock_On_Hud_State g_lock_on_hud{};
+
+        // VS battle preview Start-to-skip rising-edge state.
+        std::mutex g_vs_preview_mutex;
+        uint32_t g_vs_preview_last_room = 0u;
+        uint32_t g_vs_preview_last_timer = 0u;
+        bool g_vs_preview_seen_release = false;
 
         // Force-loaded PS2 ADPCM voice caches (Prog 22 charge cries + Prog 21 death lines) and host 48 kHz mixer state.
         std::mutex g_voice_cache_mutex;
@@ -419,6 +432,7 @@ namespace basara::boss_mod
         PS2Runtime::RecompiledFunction g_orig_sp_add = nullptr;
         PS2Runtime::RecompiledFunction g_orig_pl_resurrect_sub = nullptr;
         PS2Runtime::RecompiledFunction g_orig_pl_sp_combo_start = nullptr;
+        PS2Runtime::RecompiledFunction g_orig_room_vs_demo_main = nullptr;
 
         // Pure static helpers (never replaced, only invoked by our hooks).
         PS2Runtime::RecompiledFunction g_fn_get_p_room = nullptr;
@@ -3362,6 +3376,62 @@ namespace basara::boss_mod
             g_lock_on_hud.update_frame = g_lock_on.frame_counter;
         }
 
+        // Hook 22: cRoom::vsDemoMain() @ 0x002081F8
+        // Pressing Start (P1 or P2) during the 16-second [Player] vs [Boss] preview splash immediately
+        // transitions to cRoom::vsDemoRelease (cRoom + 0xC04 = 2) -> Stage Loading Screen.
+        void hook_room_vs_demo_main_0x2081f8(uint8_t *rdram, R5900Context *ctx, PS2Runtime *runtime)
+        {
+            const uint32_t room_addr = GPR_U32(ctx, 4);
+            const uint32_t orig_ra = GPR_U32(ctx, 31);
+
+            if (g_orig_room_vs_demo_main)
+                g_orig_room_vs_demo_main(rdram, ctx, runtime);
+            else
+                ctx->pc = orig_ra;
+
+            if (!g_skip_vs_preview_enabled.load(std::memory_order_relaxed) ||
+                !is_valid_guest_ptr(room_addr, 0x14A0u))
+                return;
+
+            if (read_u32(rdram, room_addr + ROOM_OFF_INIT_STEP) != 1u)
+                return;
+
+            const uint32_t sub = read_u32(rdram, room_addr + ROOM_OFF_INIT_SUB);
+            const uint32_t timer = read_u32(rdram, room_addr + ROOM_OFF_VS_TIMER);
+            const uint16_t pad_p1 = read_u16(rdram, ADDR_RAW_PAD_P1);
+            const uint16_t pad_p2 = read_u16(rdram, ADDR_RAW_PAD_P2);
+            const bool start_held = ((pad_p1 | pad_p2) & RAW_PAD_START) != 0u;
+
+            bool should_skip = false;
+            {
+                std::lock_guard<std::mutex> lock(g_vs_preview_mutex);
+                const uint32_t masked_room = room_addr & PS2_RAM_MASK;
+                if (g_vs_preview_last_room != masked_room ||
+                    (sub <= 1u && timer == 0u && g_vs_preview_last_timer > 0u))
+                {
+                    g_vs_preview_last_room = masked_room;
+                    g_vs_preview_seen_release = !start_held;
+                }
+                g_vs_preview_last_timer = timer;
+
+                if (!start_held)
+                {
+                    g_vs_preview_seen_release = true;
+                }
+                else if (g_vs_preview_seen_release)
+                {
+                    should_skip = true;
+                    g_vs_preview_seen_release = false;
+                }
+            }
+
+            if (should_skip)
+            {
+                write_u32(rdram, room_addr + ROOM_OFF_INIT_SUB, 0u);
+                write_u32(rdram, room_addr + ROOM_OFF_INIT_STEP, 2u);
+            }
+        }
+
         std::string trim_ascii(std::string s)
         {
             auto is_ws = [](unsigned char c) { return std::isspace(c) != 0; };
@@ -3407,6 +3477,8 @@ namespace basara::boss_mod
                     cfg.masamune_six_claws_guard = (iv != 0);
                 else if (key == "lock_on_enabled")
                     cfg.lock_on_enabled = (iv != 0);
+                else if (key == "skip_vs_preview_enabled")
+                    cfg.skip_vs_preview_enabled = (iv != 0);
                 else if (key == "unlock_all_enabled")
                     cfg.unlock_all_enabled = (iv != 0);
                 else if (key == "boss_difficulty")
@@ -3438,6 +3510,7 @@ namespace basara::boss_mod
         out << "form_change_no_hit_cancel=" << (cfg.form_change_no_hit_cancel ? 1 : 0) << "\n";
         out << "masamune_six_claws_guard=" << (cfg.masamune_six_claws_guard ? 1 : 0) << "\n";
         out << "lock_on_enabled=" << (cfg.lock_on_enabled ? 1 : 0) << "\n";
+        out << "skip_vs_preview_enabled=" << (cfg.skip_vs_preview_enabled ? 1 : 0) << "\n";
         out << "unlock_all_enabled=" << (cfg.unlock_all_enabled ? 1 : 0) << "\n";
         out << "boss_difficulty=" << cfg.boss_difficulty << "\n";
         out << "charge_duration_frames=" << cfg.charge_duration_frames << "\n";
@@ -3459,6 +3532,7 @@ namespace basara::boss_mod
         cfg.form_change_no_hit_cancel = g_form_change_no_hit_cancel.load(std::memory_order_relaxed);
         cfg.masamune_six_claws_guard = g_masamune_six_claws_guard.load(std::memory_order_relaxed);
         cfg.lock_on_enabled = g_lock_on_enabled.load(std::memory_order_relaxed);
+        cfg.skip_vs_preview_enabled = g_skip_vs_preview_enabled.load(std::memory_order_relaxed);
         cfg.unlock_all_enabled = g_unlock_all_enabled.load(std::memory_order_relaxed);
         cfg.boss_difficulty = g_boss_difficulty.load(std::memory_order_relaxed);
         cfg.charge_duration_frames = g_charge_duration_frames.load(std::memory_order_relaxed);
@@ -3480,6 +3554,7 @@ namespace basara::boss_mod
         g_form_change_no_hit_cancel.store(cfg.form_change_no_hit_cancel, std::memory_order_relaxed);
         g_masamune_six_claws_guard.store(cfg.masamune_six_claws_guard, std::memory_order_relaxed);
         g_lock_on_enabled.store(cfg.lock_on_enabled, std::memory_order_relaxed);
+        g_skip_vs_preview_enabled.store(cfg.skip_vs_preview_enabled, std::memory_order_relaxed);
         g_unlock_all_enabled.store(cfg.unlock_all_enabled, std::memory_order_relaxed);
         g_boss_difficulty.store(clamped_diff, std::memory_order_relaxed);
         g_charge_duration_frames.store(std::clamp(cfg.charge_duration_frames, 6, 120), std::memory_order_relaxed);
@@ -3625,6 +3700,12 @@ namespace basara::boss_mod
             g_active_host_voice_count.store(0u, std::memory_order_release);
         }
         reset_lock_on_state();
+        {
+            std::lock_guard<std::mutex> lock(g_vs_preview_mutex);
+            g_vs_preview_last_room = 0u;
+            g_vs_preview_last_timer = 0u;
+            g_vs_preview_seen_release = false;
+        }
 
         // Resolve pure static helper targets.
         g_fn_get_p_room = lookup_orig_fn(ADDR_GET_P_ROOM);
@@ -3668,9 +3749,10 @@ namespace basara::boss_mod
         bind_hook(ADDR_CAMERA_NORMAL_MOVE, g_orig_camera_normal_move, &hook_camera_normal_move_0x10ac90);
         bind_hook(ADDR_CAMERA_SET_VIEW_POS, g_orig_camera_set_view_pos, &hook_camera_set_view_pos_0x10bff8);
         bind_hook(ADDR_CAMERA_UPDATE, g_orig_camera_update, &hook_camera_update_0x10bef0);
+        bind_hook(ADDR_ROOM_VS_DEMO_MAIN, g_orig_room_vs_demo_main, &hook_room_vs_demo_main_0x2081f8);
 
         g_hooked_count.store(static_cast<uint32_t>(hooked), std::memory_order_relaxed);
-        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/21 hooks"
+        std::cerr << "[basara_boss_mod] SLPM_668.48: bound " << hooked << "/22 hooks"
                   << " (diff=" << get_difficulty_name(active_difficulty())
                   << ", helpers: alloc=" << (g_fn_mem_alloc ? "ok" : "miss")
                   << ", mtnReloc=" << (g_fn_mtn_offset_to_phys ? "ok" : "miss")

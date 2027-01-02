@@ -4537,6 +4537,16 @@ namespace
             drawCardTitle(uiT("BUKA SEMUA KONTEN", "UNLOCK EVERYTHING"));
 
             changed |= ImGui::Checkbox(
+                uiT("Lewati Preview Pertarungan (Tekan Start)###bm_skipvs",
+                    "Skip VS Battle Preview (Press Start)###bm_skipvs"),
+                &cfg.skip_vs_preview_enabled);
+            ImGui::Indent(24.0f);
+            drawMutedNote(uiT("Tekan Start (P1 atau P2) saat layar VS [Karakter vs Boss] muncul untuk langsung masuk ke layar loading stage.",
+                              "Press Start (P1 or P2) during the [Fighter vs Boss] pre-battle splash to jump straight to the stage loading screen."));
+            ImGui::Unindent(24.0f);
+
+            ImGui::Spacing();
+            changed |= ImGui::Checkbox(
                 uiT("Buka Semua Sejak Awal Permainan###bm_unl",
                     "Unlock Everything From Start###bm_unl"),
                 &cfg.unlock_all_enabled);
