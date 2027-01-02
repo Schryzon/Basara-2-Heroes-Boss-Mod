@@ -644,14 +644,70 @@ void VU1NativeAccess::codeChanged(VU1Interpreter::NativeState &ns, const uint8_t
     const uint32_t activeSize = std::min<uint32_t>(codeSize ? codeSize : sizeof(NS::code), sizeof(NS::code));
     const uint32_t activePairs = activeSize / 8u;
     ++ns.codeChanges;
+
+    // Whole-program liveness scan for VU1 microprograms (conservative for VU0 where EE CFC2 can observe MAC).
+    auto scanProgramFlags = [&]()
+    {
+        bool readsMac = (activeSize != 16384u);
+        bool tightClip = (activeSize != 16384u);
+        if (activeSize == 16384u)
+        {
+            auto isClipPair = [](uint32_t l, uint32_t u) -> bool
+            {
+                const bool iBit = (u >> 31) != 0u;
+                const uint32_t uop = u & 0x3Fu;
+                if (uop >= 0x3Cu && ((((u >> 4) & 0x7Cu) | (u & 3u)) == 0x1Fu))
+                    return true;
+                return !iBit && ((l >> 25) & 0x7Fu) == 0x11u;
+            };
+            int lastClipDist = 100;
+            for (uint32_t i = 0u; i < activePairs; ++i)
+            {
+                uint32_t l = 0u, u = 0u;
+                std::memcpy(&l, code + i * 8u, 4u);
+                std::memcpy(&u, code + i * 8u + 4u, 4u);
+                const bool iBit = (u >> 31) != 0u;
+                const uint32_t lop = iBit ? 0u : ((l >> 25) & 0x7Fu);
+                if (!iBit && (lop == 0x18u || lop == 0x1Au || lop == 0x1Bu ||
+                              (lop >= 0x14u && lop <= 0x17u)))
+                    readsMac = true;
+                if (isClipPair(l, u))
+                    lastClipDist = 0;
+                else if (lastClipDist < 100)
+                    ++lastClipDist;
+                if (isBranchPair(l, u) || ((u >> 30) & 1u) != 0u)
+                {
+                    if (lastClipDist <= 3)
+                        tightClip = true;
+                    if (i + 1u < activePairs)
+                    {
+                        uint32_t nl = 0u, nu = 0u;
+                        std::memcpy(&nl, code + (i + 1u) * 8u, 4u);
+                        std::memcpy(&nu, code + (i + 1u) * 8u + 4u, 4u);
+                        if (isClipPair(nl, nu))
+                            tightClip = true;
+                    }
+                }
+            }
+        }
+        const bool flagsChanged = (readsMac != ns.progReadsMac) || (tightClip != ns.progHasTightClip);
+        ns.progReadsMac = readsMac;
+        ns.progHasTightClip = tightClip;
+        return flagsChanged;
+    };
+
     if (!ns.codeValid)
     {
         for (NS::Slot &sl : ns.slots)
+        {
             sl.known = false;
+            sl.fn = nullptr;
+        }
         if (activeSize < sizeof(NS::code))
             std::memset(ns.code, 0, sizeof(NS::code));
         std::memcpy(ns.code, code, activeSize);
         ns.codeValid = true;
+        scanProgramFlags();
         return;
     }
     thread_local uint16_t changedBefore[kPairs + 1];
@@ -664,14 +720,18 @@ void VU1NativeAccess::codeChanged(VU1Interpreter::NativeState &ns, const uint8_t
     changedBefore[activePairs] = static_cast<uint16_t>(changed);
     if (changed == 0u)
         return;
+    const bool flagsChanged = scanProgramFlags();
     for (uint32_t i = 0; i < activePairs; ++i)
     {
         NS::Slot &sl = ns.slots[i];
         if (!sl.known)
             continue;
         const uint32_t end = std::min<uint32_t>(activePairs, i + sl.pairs + 1u);
-        if (changedBefore[end] != changedBefore[i])
+        if (flagsChanged || changedBefore[end] != changedBefore[i])
+        {
             sl.known = false;
+            sl.fn = nullptr;
+        }
     }
     std::memcpy(ns.code, code, activeSize);
 }
@@ -692,7 +752,10 @@ VU1Interpreter::NativeState::Slot &VU1NativeAccess::slotFor(VU1Interpreter &vu, 
         sl.pairs = static_cast<uint16_t>(count);
         if (count != 0u)
         {
-            const uint64_t rawKey = vu1n::blockKey(maskedPc, words, count * 2u);
+            const bool trackMac = !ns.fastMode || ns.progReadsMac;
+            const bool fastClip = ns.fastMode && !ns.progHasTightClip;
+            const uint64_t modeSalt = ((trackMac ? 1ull : 0ull) << 62) | ((fastClip ? 1ull : 0ull) << 63);
+            const uint64_t rawKey = vu1n::blockKey(maskedPc, words, count * 2u) ^ modeSalt;
             const uint64_t key = (codeSize != 16384u)
                                      ? (rawKey ^ (static_cast<uint64_t>(codeSize) << 32) ^ 0x9E3779B97F4A7C15ull)
                                      : rawKey;
@@ -701,7 +764,7 @@ VU1Interpreter::NativeState::Slot &VU1NativeAccess::slotFor(VU1Interpreter &vu, 
             const uint32_t workingClipOff = static_cast<uint32_t>(
                 reinterpret_cast<const char *>(&vu.m_workingClip) - reinterpret_cast<const char *>(&vu));
             if (it == nativeRegistry().end() && vu1x::enabled() &&
-                vu1x::compile(maskedPc, words, count, key, workingClipOff, &vu.m_state, codeSize))
+                vu1x::compile(maskedPc, words, count, key, workingClipOff, &vu.m_state, codeSize, trackMac, fastClip))
             {
                 it = nativeRegistry().find(key);
             }
@@ -1130,7 +1193,8 @@ bool VU1Interpreter::runNative(uint8_t *vuCode, uint32_t codeSize,
 
         if (!armed)
         {
-            VU1NativeAccess::importFlags(*this);
+            if (!ns.fastMode || ns.progReadsMac || ns.progHasTightClip)
+                VU1NativeAccess::importFlags(*this);
             ns.histNext = 0u;
             ns.histCount = 0u;
             ns.arraysReadyBy = m_cycle;
@@ -1153,6 +1217,7 @@ bool VU1Interpreter::runNative(uint8_t *vuCode, uint32_t codeSize,
                 if (vu1x::despeculate(reinterpret_cast<const void *>(sl.fn)))
                 {
                     sl.known = false;
+                    sl.fn = nullptr;
                     continue;
                 }
 #endif
@@ -1213,8 +1278,15 @@ bool VU1Interpreter::runNative(uint8_t *vuCode, uint32_t codeSize,
     m_state.cycles = m_cycle;
     if (armed)
     {
-        VU1NativeAccess::syncInflight(*this);
-        VU1NativeAccess::exportFlags(*this, programEnded);
+        if (ns.fastMode && !ns.progReadsMac && !ns.progHasTightClip)
+        {
+            m_state.clip = m_workingClip;
+        }
+        else
+        {
+            VU1NativeAccess::syncInflight(*this);
+            VU1NativeAccess::exportFlags(*this, programEnded);
+        }
         ns.exitCycle = m_cycle;
     }
     if (needFpSwitch)
@@ -1227,29 +1299,33 @@ bool VU1Interpreter::runNative(uint8_t *vuCode, uint32_t codeSize,
     }();
     if (ns.diag || s_vu1Perf)
     {
-        static auto last = std::chrono::steady_clock::now();
-        if (std::chrono::steady_clock::now() - last > std::chrono::seconds(5))
+        static uint32_t s_vu1StatsTick = 0u;
+        if ((++s_vu1StatsTick & 4095u) == 0u)
         {
-            last = std::chrono::steady_clock::now();
-            std::fprintf(stderr,
-                         "[vu1n] nativePairs=%llu nativeBlocks=%llu missBlocks=%llu nativeEntries=%llu "
-                         "distinctMissPcs=%zu codeChanges=%llu slotSetups=%llu laneChecks=%llu laneFails=%llu "
-                         "selfBlocks=%llu selfPairs=%llu\n",
-                         ns.nativePairs, ns.nativeBlocks, ns.missBlocks, ns.nativeRuns, ns.missPcs.size(),
-                         ns.codeChanges, ns.slotSetups, ns.laneChecks, ns.laneFails, ns.selfBlocks, ns.selfPairs);
-#if VU1X_SUPPORTED
-            if (vu1x::enabled())
+            static auto last = std::chrono::steady_clock::now();
+            if (std::chrono::steady_clock::now() - last > std::chrono::seconds(5))
             {
-                unsigned long long compiled = 0, unsupported = 0, bytes = 0, nanos = 0;
-                vu1xStats(compiled, unsupported, bytes, nanos);
-                std::fprintf(stderr, "[vu1x] compiled=%llu unsupported=%llu codeKB=%llu avgCompileUs=%.1f despec=%llu\n",
-                             compiled, unsupported, bytes / 1024u, compiled ? nanos / 1000.0 / compiled : 0.0,
-                             vu1xDespeculated());
-            }
+                last = std::chrono::steady_clock::now();
+                std::fprintf(stderr,
+                             "[vu1n] nativePairs=%llu nativeBlocks=%llu missBlocks=%llu nativeEntries=%llu "
+                             "distinctMissPcs=%zu codeChanges=%llu slotSetups=%llu laneChecks=%llu laneFails=%llu "
+                             "selfBlocks=%llu selfPairs=%llu\n",
+                             ns.nativePairs, ns.nativeBlocks, ns.missBlocks, ns.nativeRuns, ns.missPcs.size(),
+                             ns.codeChanges, ns.slotSetups, ns.laneChecks, ns.laneFails, ns.selfBlocks, ns.selfPairs);
+#if VU1X_SUPPORTED
+                if (vu1x::enabled())
+                {
+                    unsigned long long compiled = 0, unsupported = 0, bytes = 0, nanos = 0;
+                    vu1xStats(compiled, unsupported, bytes, nanos);
+                    std::fprintf(stderr, "[vu1x] compiled=%llu unsupported=%llu codeKB=%llu avgCompileUs=%.1f despec=%llu\n",
+                                 compiled, unsupported, bytes / 1024u, compiled ? nanos / 1000.0 / compiled : 0.0,
+                                 vu1xDespeculated());
+                }
 #endif
-            ns.nativePairs = ns.nativeBlocks = ns.missBlocks = ns.nativeRuns = 0;
-            ns.codeChanges = ns.slotSetups = ns.laneChecks = ns.laneFails = 0;
-            ns.selfBlocks = ns.selfPairs = 0;
+                ns.nativePairs = ns.nativeBlocks = ns.missBlocks = ns.nativeRuns = 0;
+                ns.codeChanges = ns.slotSetups = ns.laneChecks = ns.laneFails = 0;
+                ns.selfBlocks = ns.selfPairs = 0;
+            }
         }
     }
 
