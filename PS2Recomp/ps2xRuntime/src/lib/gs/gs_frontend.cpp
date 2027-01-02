@@ -33,6 +33,11 @@
 #endif
 
 extern std::atomic<uint64_t> g_profGsRingWaitUs;
+extern std::atomic<uint64_t> g_profGsWorkTotalUs;
+extern std::atomic<uint64_t> g_profGsWorkSubmitUs;
+extern std::atomic<uint64_t> g_profGsWorkClutUs;
+extern std::atomic<uint64_t> g_profGsWorkPresUs;
+extern std::atomic<uint64_t> g_profGsWorkFlushUs;
 
 namespace
 {
@@ -165,7 +170,7 @@ static bool sameDrawStateFast(const GSDrawState &a, const GSDrawState &b)
         if (ca.tex0.tbp0 != cb.tex0.tbp0 || ca.tex0.tbw != cb.tex0.tbw || ca.tex0.psm != cb.tex0.psm ||
             ca.tex0.tw != cb.tex0.tw || ca.tex0.th != cb.tex0.th || ca.tex0.tcc != cb.tex0.tcc ||
             ca.tex0.tfx != cb.tex0.tfx || ca.tex0.cbp != cb.tex0.cbp || ca.tex0.cpsm != cb.tex0.cpsm ||
-            ca.tex0.csm != cb.tex0.csm || ca.tex0.csa != cb.tex0.csa || ca.tex0.cld != cb.tex0.cld ||
+            ca.tex0.csm != cb.tex0.csm || ca.tex0.csa != cb.tex0.csa ||
             ca.clamp != cb.clamp || a.textureWidth != b.textureWidth || a.textureHeight != b.textureHeight ||
             a.linearFilter != b.linearFilter ||
             a.texa.ta0 != b.texa.ta0 || a.texa.aem != b.texa.aem || a.texa.ta1 != b.texa.ta1 ||
@@ -625,8 +630,25 @@ private:
 
     void processRing()
     {
+        const bool perfOn = isGsRingPerfEnabled();
+        const auto ringT0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
         const uint64_t end = m_head.load(std::memory_order_acquire);
         uint64_t tail = m_tail.load(std::memory_order_relaxed);
+        uint64_t publishedTail = tail;
+        uint32_t recsSincePublish = 0u;
+        const auto publishTail = [&]()
+        {
+            if (tail == publishedTail)
+                return;
+            m_tail.store(tail, std::memory_order_release);
+            publishedTail = tail;
+            recsSincePublish = 0u;
+            if (m_producerWaiting.load(std::memory_order_seq_cst))
+            {
+                std::lock_guard<std::mutex> wlock(m_waitMutex);
+                m_spaceCv.notify_all();
+            }
+        };
         while (tail != end)
         {
             const uint64_t offset = tail & (kRingBytes - 1u);
@@ -639,6 +661,7 @@ private:
                 continue;
             }
             const uint8_t *body = m_ring + offset + sizeof(RecHeader);
+            const auto opT0 = perfOn ? std::chrono::steady_clock::now() : std::chrono::steady_clock::time_point{};
             switch (op)
             {
             case RecOp::DrawState:
@@ -650,6 +673,11 @@ private:
                 for (uint32_t i = hdr.aux; i < 3u; ++i)
                     m_workerBatch.vertices[i] = GSVertex{};
                 m_inner->Submit(m_workerBatch);
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkSubmitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             case RecOp::PrimRun:
             {
@@ -674,6 +702,11 @@ private:
                         m_inner->Submit(m_workerBatch);
                     }
                 }
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkSubmitUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             }
             case RecOp::LoadClut:
@@ -681,6 +714,11 @@ private:
                 struct Payload { GSTex0Reg tex0; GSTexClutReg texclut; } p;
                 std::memcpy(&p, body, sizeof(p));
                 m_inner->LoadClut(p.tex0, p.texclut);
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkClutUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             }
             case RecOp::BeginTransfer:
@@ -703,20 +741,40 @@ private:
             }
             case RecOp::Flush:
                 m_inner->Flush();
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkFlushUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             case RecOp::TextureFlush:
                 m_inner->TextureFlush();
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkFlushUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             case RecOp::ClearFramebuffer:
             {
                 struct Payload { GSContext context; uint32_t rgba; } p;
                 std::memcpy(&p, body, sizeof(p));
                 m_inner->ClearFramebuffer(p.context, p.rgba);
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkFlushUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             }
             case RecOp::SyncFinish:
                 m_inner->Flush();
                 m_inner->Sync(GSSyncReason::Finish);
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkFlushUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             case RecOp::AsyncPresent:
             {
@@ -733,18 +791,29 @@ private:
                     job.publish(std::move(frame));
                 m_inFlightPresents.fetch_sub(1u, std::memory_order_acq_rel);
                 m_presentCv.notify_all();
+                if (perfOn)
+                {
+                    const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - opT0).count();
+                    if (us > 0) g_profGsWorkPresUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
+                }
                 break;
             }
             default:
                 break;
             }
             tail += sizeof(RecHeader) + align16(hdr.size);
-            m_tail.store(tail, std::memory_order_release);
-            if (m_producerWaiting.load(std::memory_order_seq_cst))
+            ++recsSincePublish;
+            if (recsSincePublish >= 32u || op == RecOp::AsyncPresent || op == RecOp::SyncFinish ||
+                m_producerWaiting.load(std::memory_order_acquire))
             {
-                std::lock_guard<std::mutex> wlock(m_waitMutex);
-                m_spaceCv.notify_all();
+                publishTail();
             }
+        }
+        publishTail();
+        if (perfOn)
+        {
+            const auto us = std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - ringT0).count();
+            if (us > 0) g_profGsWorkTotalUs.fetch_add(static_cast<uint64_t>(us), std::memory_order_relaxed);
         }
     }
 
@@ -3886,7 +3955,9 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
                                 nt.tw != cur.tw || nt.th != cur.th || nt.tcc != cur.tcc ||
                                 nt.tfx != cur.tfx || nt.cbp != cur.cbp || nt.cpsm != cur.cpsm ||
                                 nt.csm != cur.csm || nt.csa != cur.csa;
-        const bool cldLoads = nt.cld >= 1u && nt.cld <= 5u;
+        const bool indexedPsm = nt.psm == GS_PSM_T8 || nt.psm == GS_PSM_T8H ||
+                                nt.psm == GS_PSM_T4 || nt.psm == GS_PSM_T4HL || nt.psm == GS_PSM_T4HH;
+        const bool cldLoads = indexedPsm && nt.cld >= 1u && nt.cld <= 5u;
         if (texChanged || cldLoads)
             invalidateDrawRun();
         m_ctx[ci].tex0 = nt;
@@ -3931,7 +4002,9 @@ void GS::writeRegisterUnlocked(uint8_t regAddr, uint64_t value)
         const uint8_t ncsa = static_cast<uint8_t>((value >> 56) & 0x1F);
         const uint8_t ncld = static_cast<uint8_t>((value >> 61) & 0x7);
         const bool texChanged = npsm != t.psm || ncbp != t.cbp || ncpsm != t.cpsm || ncsm != t.csm || ncsa != t.csa;
-        const bool cldLoads = ncld >= 1u && ncld <= 5u;
+        const bool indexedPsm = npsm == GS_PSM_T8 || npsm == GS_PSM_T8H ||
+                                npsm == GS_PSM_T4 || npsm == GS_PSM_T4HL || npsm == GS_PSM_T4HH;
+        const bool cldLoads = indexedPsm && ncld >= 1u && ncld <= 5u;
         if (texChanged || cldLoads)
             invalidateDrawRun();
         t.psm = npsm;

@@ -53,6 +53,13 @@ std::atomic<uint64_t> g_profXgkickUs{0};
 std::atomic<uint64_t> g_profMtvuWaitUs{0};
 std::atomic<uint64_t> g_profMtvuWaitCalls{0};
 std::atomic<uint64_t> g_profGsRingWaitUs{0};
+std::atomic<uint64_t> g_profGsWorkTotalUs{0};
+std::atomic<uint64_t> g_profGsWorkSubmitUs{0};
+std::atomic<uint64_t> g_profGsWorkClutUs{0};
+std::atomic<uint64_t> g_profGsWorkPresUs{0};
+std::atomic<uint64_t> g_profGsWorkFlushUs{0};
+std::atomic<uint64_t> g_profVif1SlowUnpacks{0};
+std::atomic<uint64_t> g_profVif1DirectUs{0};
 
 namespace
 {
@@ -2754,6 +2761,13 @@ void EeScheduler::processEvent(const EeEvent &event)
             const uint64_t mtvuWaitMs = g_profMtvuWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             const uint64_t mtvuWaitCalls = g_profMtvuWaitCalls.exchange(0u, std::memory_order_relaxed);
             const uint64_t gsRingWaitMs = g_profGsRingWaitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkTotalMs = g_profGsWorkTotalUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkSubmitMs = g_profGsWorkSubmitUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkClutMs = g_profGsWorkClutUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkPresMs = g_profGsWorkPresUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t gsWorkFlushMs = g_profGsWorkFlushUs.exchange(0u, std::memory_order_relaxed) / 1000u;
+            const uint64_t vif1SlowUnpacks = g_profVif1SlowUnpacks.exchange(0u, std::memory_order_relaxed);
+            const uint64_t vif1DirectMs = g_profVif1DirectUs.exchange(0u, std::memory_order_relaxed) / 1000u;
             static uint64_t s_lastInterpInsns = 0u;
             const uint64_t totalInterpInsns = ps2_interpreter::interpretedInstructionCount();
             const uint64_t deltaInterpInsns = totalInterpInsns - s_lastInterpInsns;
@@ -2787,7 +2801,16 @@ void EeScheduler::processEvent(const EeEvent &event)
                << " xgkick=" << xgkickMs << "ms"
                << " gs_ring_w=" << gsRingWaitMs << "ms"
                << " mtvu_wait=" << mtvuWaitMs << "ms(" << mtvuWaitCalls << ")"
-               << " interp_insns=" << deltaInterpInsns << '\n';
+               << " vif1_slow=" << vif1SlowUnpacks
+               << " vif_dir=" << vif1DirectMs << "ms"
+               << " interp_insns=" << deltaInterpInsns << '\n'
+               << "[perf:gs] total=" << gsWorkTotalMs << "ms"
+               << " submit=" << gsWorkSubmitMs << "ms"
+               << " draw=" << gsDrawMs << "ms"
+               << " up=" << gsUpMs << "ms"
+               << " clut=" << gsWorkClutMs << "ms"
+               << " pres=" << gsWorkPresMs << "ms"
+               << " flush=" << gsWorkFlushMs << "ms\n";
             if (g_worstVbStall.vbUs > 28000u)
             {
                 const WorstVbStall w = g_worstVbStall;
